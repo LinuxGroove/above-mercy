@@ -1,0 +1,165 @@
+// Falling water: ropes of it that tear as they go, loose drops, and the
+// spray that hangs back. Every quad works its own place out from its number.
+struct Air {
+    clip_to_dir: mat4x4<f32>,
+    eye: vec4<f32>,
+    haze: vec4<f32>,
+    far: vec4<f32>,
+    to_clip: mat4x4<f32>,
+    // the frame's size, and how long the shutter is open
+    frame: vec4<f32>,
+};
+@group(0) @binding(0) var<uniform> env: Env;
+@group(0) @binding(1) var<uniform> air: Air;
+@group(0) @binding(2) var<storage, read> leaks: array<Leak>;
+@group(0) @binding(3) var smp: sampler;
+@group(0) @binding(4) var sun_map: texture_3d<f32>;
+@group(0) @binding(5) var light_map: texture_3d<f32>;
+@group(0) @binding(6) var mist: texture_3d<f32>;
+@group(0) @binding(7) var fog: texture_3d<f32>;
+@group(0) @binding(8) var depth: texture_depth_2d;
+
+const PER = 20u;
+const LIFE = 7.5;
+
+struct Out {
+    @builtin(position) clip: vec4<f32>,
+    // across, along (in widths), strength, how torn
+    @location(0) q: vec4<f32>,
+    @location(1) color: vec3<f32>,
+    @location(2) @interpolate(flat) seed: vec2<f32>,
+    @location(3) away: f32,
+};
+fn gauss(s: ptr<function, u32>) -> f32 {
+    return (rnd(s) + rnd(s) + rnd(s) + rnd(s) - 2.0) * 1.7;
+}
+@vertex
+fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> Out {
+    var o: Out;
+    let l = leaks[li];
+    let quad = vi / 4u;
+    let corner = vec2(f32(vi & 1u) * 2.0 - 1.0, f32((vi >> 1u) & 1u) * 2.0 - 1.0);
+    let strand = quad / PER;
+    let t = env.sun.w;
+    // each strand leaves, falls and leaves again as another
+    var s0 = pcg(strand * 7919u + u32(l.more.y));
+    let phase = t / LIFE + rnd(&s0);
+    let turn = floor(phase);
+    let left = t - fract(phase) * LIFE;
+    var s = pcg(strand * 104729u + u32(l.more.y) * 31u + u32(i32(turn) + 4096) * 65537u);
+    let kind = rnd(&s);
+    let m = l.mouths[u32(rnd(&s) * 11.99)].xyz + vec3(gauss(&s), gauss(&s), gauss(&s)) * 0.14;
+    let strong = exp(gauss(&s) * 0.13);
+    var v0 = l.out.xyz * l.out.w * strong + vec3(gauss(&s) * 0.05, gauss(&s) * 0.065, gauss(&s) * 0.085) * l.out.w;
+    // it comes in surges
+    let surge = noise2(vec2(left * 0.55, l.more.y)).x + 0.6 * noise2(vec2(left * 1.9, l.more.y + 9.0)).x;
+    v0 *= 1.0 + 0.14 * surge;
+    let hangs = kind > 0.86;
+    let loose = kind > 0.60 && !hangs;
+    var drag = 0.03 + 0.10 * rnd(&s);
+    if loose { drag = 0.10 + 0.45 * rnd(&s) * rnd(&s); }
+    if hangs { drag = 0.9 + 2.2 * rnd(&s); }
+    let spell = select(0.34, 0.9, loose) * (0.4 + 1.4 * rnd(&s));
+    var d = pcg(quad * 2654435u + u32(i32(turn) + 4096) * 9973u + u32(l.more.y));
+    var a = t - left + (rnd(&d) - 0.5) * spell;
+    if a <= 0.01 || a > min(LIFE, l.more.x) {
+        o.clip = vec4(0.0, 0.0, -1.0, 1.0);
+        return o;
+    }
+    drag *= 0.8 + 0.5 * rnd(&d);
+    v0 += vec3(gauss(&d), gauss(&d), gauss(&d)) * select(0.16, 0.8, loose);
+    let end = vec3(1.2, -9.8 / drag, -0.7);
+    let k = exp(-drag * a);
+    var p = m + end * a + (v0 - end) * (1.0 - k) / drag;
+    var v = end + (v0 - end) * k;
+    // the air it falls through isn't still
+    let shake = a * saturate(drag * 1.4 + 0.06) * 1.8;
+    let q = p / 8.0 + vec3(0.0, t * 0.15, 0.0);
+    p += (vec3(noise3(q), noise3(q + 31.0), noise3(q + 57.0)) - 0.5) * 2.0 * shake;
+    let q2 = p / 2.3;
+    p += (vec3(noise3(q2), noise3(q2 + 31.0), noise3(q2 + 57.0)) - 0.5) * 0.5 * shake;
+    // off the wall when it falls back on it
+    let w = off_wall(p);
+    if w.w < 0.3 {
+        p += w.xyz * (0.3 + rnd(&d) * 0.3 - w.w);
+        v = mix(v, vec3(0.0, -9.0, 0.0), 0.5);
+    }
+    if p.y < -8.5 {
+        o.clip = vec4(0.0, 0.0, -1.0, 1.0);
+        return o;
+    }
+    var wide = (0.05 + 0.16 * rnd(&d) * rnd(&d)) * (0.7 + 0.5 * l.at.w) + 0.022 * a;
+    var much = 0.50 * (1.0 + 1.6 * exp(-a / 0.4));
+    if loose {
+        wide = 0.014 + 0.028 * rnd(&d) + 0.003 * a;
+        much = 0.75;
+    }
+    if hangs {
+        wide = 0.35 + 0.35 * a;
+        much = 0.075 * exp(-a * 0.16);
+    }
+    much *= saturate(1.0 + 1.3 * surge) * smoothstep(0.0, 0.5, l.at.w * 3.0);
+    much *= 1.0 - smoothstep(LIFE * 0.85, LIFE, a);
+    // turned to the eye and stretched by the shutter
+    let to = p - air.eye.xyz;
+    let dist = length(to);
+    let see = to / dist;
+    let streak = v * air.frame.z;
+    let flat_ = streak - see * dot(streak, see);
+    let ln = max(length(flat_), 1e-4);
+    let along = flat_ / ln;
+    let side = cross(see, along);
+    // never thinner than a pixel, only fainter
+    let px = dist * air.frame.w;
+    let half = max(wide, px * 0.7);
+    much *= min(1.0, wide / half);
+    let long = ln * 0.5 + half * select(1.6, 1.0, hangs || loose);
+    let c = p + side * corner.x * half + along * corner.y * long;
+    o.clip = air.to_clip * vec4(c, 1.0);
+    o.q = vec4(corner.x, corner.y * long / half, much, select(select(0.16 + 0.10 * a, 0.0, loose), 2.0, hangs));
+    o.seed = vec2(rnd(&d), long / half);
+    o.away = dist;
+    // its light: sun through the mist and the rest of the fall, sky all round
+    let g = (p - env.grid.xyz) / env.grid.w / env.cells.xyz;
+    let vis = textureSampleLevel(sun_map, smp, g, 0.0).r;
+    let amb = textureSampleLevel(light_map, smp, g, 0.0).rgb;
+    var od = textureSampleLevel(mist, smp, (p - vec3(-20.0, -12.0, -210.0)) / vec3(440.0, 250.0, 420.0), 0.0).g;
+    let fall = sqrt(2.0 * max(l.at.y - p.y, 0.0) / 9.8);
+    let mid = l.at.xz + l.out.xz * l.out.w * fall * 0.93;
+    let body = 0.7 + 0.07 * (l.at.y - p.y);
+    od += 1.5 * l.at.w * saturate(0.55 - dot(p.xz - mid, env.sun.xz) / body) * exp(-a * 0.12);
+    let cs = dot(see, env.sun.xyz);
+    let ph = hg(cs, 0.82) * 0.5 + hg(cs, 0.1) * 0.5;
+    let e = vis * (exp(-od) * ph * 1.5 + exp(-od * 0.3) * 0.075 + exp(-od * 0.07) * 0.03);
+    o.color = env.sun_color.rgb * e + amb * (0.45 + 0.55 * exp(-od * 0.18)) * (0.7 + 0.3 * vis);
+    // and the air between
+    let uv = vec2(o.clip.x, -o.clip.y) / o.clip.w * 0.5 + 0.5;
+    let z = dot(to, normalize(air.clip_to_dir[2].xyz));
+    let sl = pow(saturate(z / air.far.x), 1.0 / 2.6);
+    let f = textureSampleLevel(fog, smp, vec3(uv, sl - 0.5 / 96.0), 0.0);
+    o.color = o.color * f.a + f.rgb;
+    return o;
+}
+
+@fragment
+fn fragment(i: Out) -> @location(0) vec4<f32> {
+    let x = i.q.x;
+    let ends = 1.0 - smoothstep(0.35, 1.0, abs(i.q.y) / i.seed.y);
+    var a = i.q.z;
+    if i.q.w > 1.5 {
+        let r = saturate(1.0 - dot(vec2(x, i.q.y / i.seed.y), vec2(x, i.q.y / i.seed.y)));
+        let n = noise2(vec2(x, i.q.y) * 1.1 + i.seed.x * 97.0).x;
+        a *= r * r * saturate(0.6 + n * 1.3);
+    } else if i.q.w > 0.0 {
+        let n = noise2(vec2(x * 2.6 + i.seed.x * 91.0, i.q.y * 0.55 + i.seed.x * 13.0)).x + 0.5 * noise2(vec2(x * 6.0, i.q.y * 1.4) + i.seed.x * 51.0).x;
+        a *= saturate((1.0 - x * x) * ends * 1.5 + n * 1.5 - i.q.w) ;
+    } else {
+        a *= (1.0 - x * x) * ends;
+    }
+    // softened where it meets anything solid
+    let z0 = textureLoad(depth, vec2<i32>(i.clip.xy), 0);
+    let gap = air.far.y / max(z0, 1e-9) - air.far.y / i.clip.z;
+    a *= saturate(gap * 2.0 + 0.1);
+    a = min(a, 0.95);
+    return vec4(i.color * a, a);
+}

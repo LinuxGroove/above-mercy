@@ -13,9 +13,9 @@ import bevy_pbr::render::mesh_view_bindings::view;
 @group(3) @binding(8) var scan_color: texture_2d_array<f32>;
 @group(3) @binding(9) var scan_sampler: sampler;
 @group(3) @binding(10) var scan_shape: texture_2d_array<f32>;
-// how far the nearest crack is (in its red), how wide it is there (green),
-// how wet (blue) and how grouted (alpha)
+// how far the nearest crack is, how wide it is there and how grouted
 @group(3) @binding(11) var harm: texture_2d<f32>;
+@group(3) @binding(12) var soaked: texture_2d<f32>;
 
 const PHI = 1.08210414;
 const RADIUS = 215.0;
@@ -83,10 +83,10 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     let h = textureSample(harm, face_sampler, uv);
     let wander = vec2(fbm2(m * 1.7, 3), fbm2(m * 1.7 + 31.0, 3));
     let fine = fbm2(m * 7.0, 3);
-    var away = h.r * 4.0;
+    var away = h.r * 2.0;
     let wide = h.g * 0.8;
-    let wet0 = h.b;
-    let grout = h.a;
+    let wet0 = textureSample(soaked, face_sampler, uv).r;
+    let grout = h.b;
     // the map is coarse; its edge is broken up finer than it can hold
     away += (wander.x * 0.16 + fine * 0.05) * smoothstep(0.0, 0.05, wide);
     let px = max(fwidth(m.x), fwidth(m.y));

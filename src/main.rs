@@ -1,14 +1,18 @@
 //! Above Mercy: hold a failing dam together from a jetpack.
 
 mod air;
+mod cracks;
 mod load;
 mod look;
+mod surfaces;
+mod water;
 
 use bevy::app::ScheduleRunnerPlugin;
 use bevy::camera::{Exposure, Hdr, RenderTarget};
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::post_process::bloom::{Bloom, BloomCompositeMode, BloomPrefilter};
 use bevy::prelude::*;
+use bevy::render::RenderPlugin;
 use bevy::render::render_resource::{TextureFormat, TextureUsages};
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::window::{ExitCondition, PresentMode, WindowResolution};
@@ -44,10 +48,21 @@ fn main() {
         view,
         exposure: opt("exposure").and_then(|v| v.parse().ok()).unwrap_or(-2.65),
     };
+    let mut wall = cracks::Wall::new(opt("seed").and_then(|v| v.parse().ok()).unwrap_or(57));
+    // skips ahead: the dam as it would be with nobody looking after it
+    let ahead: f32 = opt("ahead").and_then(|v| v.parse().ok()).unwrap_or(0.0);
+    while wall.time < ahead {
+        wall.step(0.1);
+    }
+    wall.draw(usize::MAX);
+    println!("{:.0} s: {} cracks, {} leaks, strength {:.1}", wall.time, wall.cracks.len(), wall.leaks.len(), wall.strength);
+    wall.patches.clear();
     let mut app = App::new();
     let mut plugins = DefaultPlugins.build();
     if asked.shot.is_some() {
         plugins = plugins.set(WindowPlugin { primary_window: None, exit_condition: ExitCondition::DontExit, ..default() }).disable::<WinitPlugin>();
+        // a picture waits for its shaders
+        plugins = plugins.set(RenderPlugin { synchronous_pipeline_compilation: true, ..default() });
         app.add_plugins(ScheduleRunnerPlugin::run_loop(Duration::ZERO));
     } else {
         plugins = plugins.set(WindowPlugin {
@@ -57,9 +72,11 @@ fn main() {
     }
     app.insert_resource(ClearColor(Color::BLACK))
         .insert_resource(look::ScanSize(opt("scans").and_then(|v| v.parse().ok()).unwrap_or(2048)))
+        .insert_resource(water::Spray { quads: opt("spray").and_then(|v| v.parse().ok()).unwrap_or(600), warm: if ahead > 0.0 { 60 } else { 0 } })
+        .insert_resource(wall)
         .insert_resource(asked)
         .add_plugins(plugins)
-        .add_plugins((look::plugin, air::plugin))
+        .add_plugins((look::plugin, surfaces::plugin, air::plugin, water::plugin))
         .add_systems(Startup, camera)
         .add_systems(Update, shot.run_if(|a: Res<Asked>| a.shot.is_some()))
         .run();
@@ -78,7 +95,7 @@ fn camera(mut commands: Commands, asked: Res<Asked>, mut images: ResMut<Assets<I
     let aspect = asked.size.x as f32 / asked.size.y as f32;
     let fov = 2.0 * (18.0 / v[6] / aspect).atan();
     let mut cam = commands.spawn((
-        Camera3d::default(),
+        Camera3d { depth_texture_usages: (TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING).into(), ..default() },
         Hdr,
         Msaa::Off,
         Projection::Perspective(PerspectiveProjection { fov, aspect_ratio: aspect, near: 0.1, far: 60000.0, ..default() }),

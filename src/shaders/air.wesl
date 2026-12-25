@@ -7,6 +7,8 @@ struct Air {
     haze: vec4<f32>,
     // one over the grid's far end, near plane, frame, unused
     far: vec4<f32>,
+    to_clip: mat4x4<f32>,
+    frame: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> env: Env;
 @group(0) @binding(1) var<uniform> air: Air;
@@ -35,11 +37,12 @@ fn sun_at(p: vec3<f32>) -> f32 {
     let edge = smoothstep(vec3(0.0), vec3(0.03), q) * smoothstep(vec3(0.0), vec3(0.03), 1.0 - q);
     return mix(1.0, c, edge.x * edge.y * edge.z);
 }
-fn mist_at(p: vec3<f32>) -> f32 {
+// how much mist is here, and how much stands between here and the sun
+fn mist_at(p: vec3<f32>) -> vec2<f32> {
     let q = (p - MIST_LO) / MIST_SIZE;
-    if any(q < vec3(0.0)) || any(q > vec3(1.0)) { return 0.0; }
+    if any(q < vec3(0.0)) || any(q > vec3(1.0)) { return vec2(0.0); }
     let e = smoothstep(vec3(0.0), vec3(0.06), q) * smoothstep(vec3(0.0), vec3(0.06), 1.0 - q);
-    return textureSampleLevel(mist, smp, q, 0.0).r * e.x * e.y * e.z;
+    return textureSampleLevel(mist, smp, q, 0.0).rg * e.x * e.y * e.z;
 }
 fn curl(p: vec3<f32>, t: f32) -> f32 {
     var s = 0.0;
@@ -83,8 +86,11 @@ fn march(@builtin(global_invocation_id) id: vec3<u32>) {
             let wisps = 0.55 + 0.9 * noise3(vec3(p.x / 90.0 - t * 0.02, p.y / 34.0, p.z / 90.0));
             let hd = air.haze.x * exp(-max(p.y, 0.0) * air.haze.y) * wisps;
             var m = 0.0;
+            var od = 0.0;
             if a < 900.0 {
-                m = mist_at(p);
+                let c0 = mist_at(p);
+                m = c0.r;
+                od = c0.g * air.haze.z;
                 if m > 1e-5 {
                     // billows finer than the grid holds
                     let c = curl(p / 13.0, t * 0.9);
@@ -95,15 +101,6 @@ fn march(@builtin(global_invocation_id) id: vec3<u32>) {
             let st = hd + m;
             if st < 1e-8 { continue; }
             let vis = sun_at(p);
-            var od = 0.0;
-            if m > 1e-4 {
-                var s = 3.0;
-                for (var j = 0; j < 4; j++) {
-                    od += mist_at(p + env.sun.xyz * s) * s * 1.1;
-                    s *= 2.0;
-                }
-                od *= air.haze.z;
-            }
             let g = (p - env.grid.xyz) / env.grid.w / env.cells.xyz;
             let amb = textureSampleLevel(light_map, smp, g, 0.0).rgb;
             let mm = m / st;

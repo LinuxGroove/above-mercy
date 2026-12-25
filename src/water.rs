@@ -1,0 +1,309 @@
+//! Water in the air: the spray from every leak, drawn from nothing but the
+//! leaks' own numbers, and the mist it feeds.
+
+use bevy::core_pipeline::{Core3d, Core3dSystems};
+use bevy::prelude::*;
+use bevy::render::extract_component::{ComponentUniforms, DynamicUniformIndex};
+use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
+use bevy::render::render_asset::RenderAssets;
+use bevy::render::render_resource::binding_types::{sampler, storage_buffer_read_only, texture_3d, texture_depth_2d, texture_storage_3d, uniform_buffer};
+use bevy::render::render_resource::*;
+use bevy::render::renderer::{RenderContext, RenderDevice, RenderQueue, ViewQuery};
+use bevy::render::texture::GpuImage;
+use bevy::render::view::{ExtractedView, ViewDepthStencilTexture, ViewTarget};
+use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
+use std::borrow::Cow;
+
+use crate::air::{Air, AirMaps, EnvCopy, storage};
+use crate::cracks::{Wall, face};
+use crate::look::{Env, shader};
+
+/// The mist's grid.
+const GRID: UVec3 = UVec3::new(160, 92, 152);
+/// The most leaks drawn at once.
+const LEAKS: usize = 32;
+
+const MIST: Handle<Shader> = bevy::asset::uuid_handle!("6e0a1f0e-3a43-4c0a-9a0f-0d5d1f0c7a06");
+const SPRAY: Handle<Shader> = bevy::asset::uuid_handle!("6e0a1f0e-3a43-4c0a-9a0f-0d5d1f0c7a07");
+const FLOW: &str = include_str!("shaders/flow.wesl");
+
+#[derive(Clone, Copy, ShaderType, Default)]
+struct Jet {
+    at: Vec4,
+    out: Vec4,
+    more: Vec4,
+    mouths: [Vec4; 12],
+}
+
+#[derive(Clone, Copy, ShaderType, Default)]
+struct Now {
+    step: Vec4,
+}
+
+/// The leaks as the shaders have them.
+#[derive(Resource, Clone, Default, ExtractResource)]
+#[extract_app(RenderApp)]
+struct Jets {
+    jets: Vec<Jet>,
+    /// This frame's step of the mist, and how many of them to take.
+    now: Now,
+    steps: u32,
+}
+
+/// How much spray to draw, in thousands of quads at full flow.
+#[derive(Resource, Clone, Copy)]
+pub struct Spray {
+    pub quads: u32,
+    /// Mist steps to run at the start, so it doesn't begin empty.
+    pub warm: u32,
+}
+
+#[derive(Resource, Clone, ExtractResource)]
+#[extract_app(RenderApp)]
+struct Next(Handle<Image>);
+
+pub fn plugin(app: &mut App) {
+    {
+        let flow = |name: &str, own: &'static str| {
+            let dir = std::env::var_os("ABOVE_MERCY_SHADERS").map(std::path::PathBuf::from);
+            let read = |n: &str, built: &str| dir.as_ref().and_then(|d| std::fs::read_to_string(d.join(n)).ok()).unwrap_or_else(|| built.to_string());
+            shader(&format!("flow+{name}"), Box::leak(format!("{}\n{}", read("flow.wesl", FLOW), read(name, own)).into_boxed_str()))
+        };
+        let (m, s) = (flow("mist.wesl", include_str!("shaders/mist.wesl")), flow("spray.wesl", include_str!("shaders/spray.wesl")));
+        let mut shaders = app.world_mut().resource_mut::<Assets<Shader>>();
+        let _ = shaders.insert(&MIST, m);
+        let _ = shaders.insert(&SPRAY, s);
+    }
+    app.init_resource::<Jets>()
+        .add_plugins((ExtractResourcePlugin::<Jets>::default(), ExtractResourcePlugin::<Next>::default()))
+        .add_systems(Startup, setup)
+        .add_systems(PostUpdate, gather);
+    let Some(render) = app.get_sub_app_mut(RenderApp) else { return };
+    render
+        .add_systems(RenderStartup, init)
+        .add_systems(Render, (pipelines.in_set(RenderSystems::Prepare), bind.in_set(RenderSystems::PrepareBindGroups)))
+        .add_systems(Core3d, (step.before(crate::air::march), draw.in_set(Core3dSystems::MainPass).after(crate::air::apply).before(bevy::core_pipeline::core_3d::main_transparent_pass_3d)));
+}
+
+fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+    let mut im = storage(GRID, TextureFormat::Rgba16Float);
+    im.texture_descriptor.usage |= TextureUsages::COPY_SRC;
+    commands.insert_resource(Next(images.add(im)));
+}
+
+/// The mist's own picture, made here so its size is kept in one place.
+pub fn mist() -> Image {
+    storage(GRID, TextureFormat::Rgba16Float)
+}
+
+fn gather(wall: Res<Wall>, spray: Res<Spray>, time: Res<Time>, env: Res<Env>, mut jets: ResMut<Jets>, mut begun: Local<bool>) {
+    let mut order: Vec<_> = wall.leaks.iter().filter(|l| l.power > 0.02).collect();
+    order.sort_by(|a, b| b.power.total_cmp(&a.power));
+    order.truncate(LEAKS);
+    let total: f32 = order.iter().map(|l| l.power.powf(0.8)).sum::<f32>().max(3.0);
+    jets.jets = order
+        .iter()
+        .map(|l| {
+            let c = &wall.cracks[l.crack];
+            let (p, n) = face(l.at);
+            // faster the more lake there is over it
+            let speed = (2.0 * 9.81 * (200.0 - l.at.y).max(3.0)).sqrt() * 0.5;
+            let spread = (3.2 * l.power + 0.4) as f64;
+            let mut mouths = [p.extend(0.0); 12];
+            for (k, m) in mouths.iter_mut().enumerate() {
+                // spread along the crack, most of them close
+                let f = (k as f64 + 0.5) / 12.0 * 2.0 - 1.0;
+                let want = c.along[l.point] + (f * f.abs().sqrt() * 1.6 * spread) as f32;
+                let i = c.along.partition_point(|&s| s < want.min(c.reach)).min(c.path.len() - 1);
+                *m = if c.grout[i] < 0.6 { face(c.path[i]).0.extend(0.0) } else { p.extend(0.0) };
+            }
+            let quads = (spray.quads as f32 * 1000.0 * l.power.powf(0.8) / total) as u32;
+            Jet { at: p.extend(l.power), out: n.extend(speed), more: Vec4::new(l.age, (l.seed % 100_000) as f32, quads as f32, 0.0), mouths }
+        })
+        .collect();
+    let n = jets.jets.len() as f32;
+    if *begun || jets.jets.is_empty() || spray.warm == 0 {
+        jets.steps = 1;
+        jets.now.step = Vec4::new(time.delta_secs().min(0.1), env.sun.w, n, 0.0);
+    } else {
+        jets.steps = spray.warm;
+        jets.now.step = Vec4::new(0.4, env.sun.w, n, 0.0);
+    }
+    *begun = true;
+}
+
+#[derive(Resource)]
+struct Pipes {
+    mist_layout: BindGroupLayoutDescriptor,
+    spray_layout: BindGroupLayoutDescriptor,
+    mist: CachedComputePipelineId,
+    spray: Option<(TextureFormat, CachedRenderPipelineId)>,
+    smp: Sampler,
+    index: Buffer,
+    quads: u32,
+}
+
+fn init(mut commands: Commands, cache: Res<PipelineCache>, device: Res<RenderDevice>) {
+    let f = TextureSampleType::Float { filterable: true };
+    let mist_layout = BindGroupLayoutDescriptor::new(
+        "mist",
+        &BindGroupLayoutEntries::sequential(
+            ShaderStages::COMPUTE,
+            (
+                uniform_buffer::<Env>(false),
+                uniform_buffer::<Now>(false),
+                storage_buffer_read_only::<Vec<Jet>>(false),
+                texture_3d(f),
+                sampler(SamplerBindingType::Filtering),
+                texture_storage_3d(TextureFormat::Rgba16Float, StorageTextureAccess::WriteOnly),
+            ),
+        ),
+    );
+    let spray_layout = BindGroupLayoutDescriptor::new(
+        "spray",
+        &BindGroupLayoutEntries::sequential(
+            ShaderStages::VERTEX_FRAGMENT,
+            (
+                uniform_buffer::<Env>(false),
+                uniform_buffer::<Air>(true),
+                storage_buffer_read_only::<Vec<Jet>>(false),
+                sampler(SamplerBindingType::Filtering),
+                texture_3d(f),
+                texture_3d(f),
+                texture_3d(f),
+                texture_3d(f),
+                texture_depth_2d(),
+            ),
+        ),
+    );
+    let mist = cache.queue_compute_pipeline(ComputePipelineDescriptor {
+        label: Some("mist".into()),
+        layout: vec![mist_layout.clone()],
+        shader: MIST,
+        entry_point: Some(Cow::from("step")),
+        ..default()
+    });
+    let smp = device.create_sampler(&SamplerDescriptor { mag_filter: FilterMode::Linear, min_filter: FilterMode::Linear, ..default() });
+    let quads = 400_000u32;
+    let mut index = Vec::with_capacity(quads as usize * 6);
+    for q in 0..quads {
+        index.extend([0u32, 1, 2, 2, 1, 3].map(|i| i + q * 4));
+    }
+    let index = device.create_buffer_with_data(&BufferInitDescriptor { label: Some("spray"), contents: bytemuck::cast_slice(&index), usage: BufferUsages::INDEX });
+    commands.insert_resource(Pipes { mist_layout, spray_layout, mist, spray: None, smp, index, quads });
+}
+
+fn pipelines(mut pipes: ResMut<Pipes>, cache: Res<PipelineCache>, views: Query<&ExtractedView, With<Air>>) {
+    for v in &views {
+        let format = v.target_format;
+        if pipes.spray.is_some_and(|a| a.0 == format) {
+            continue;
+        }
+        let over = BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::OneMinusSrcAlpha, operation: BlendOperation::Add };
+        let id = cache.queue_render_pipeline(RenderPipelineDescriptor {
+            label: Some("spray".into()),
+            layout: vec![pipes.spray_layout.clone()],
+            vertex: VertexState { shader: SPRAY, entry_point: Some("vertex".into()), ..default() },
+            fragment: Some(FragmentState { shader: SPRAY, targets: vec![Some(ColorTargetState { format, blend: Some(BlendState { color: over, alpha: over }), write_mask: ColorWrites::COLOR })], ..default() }),
+            depth_stencil: Some(DepthStencilState { format: TextureFormat::Depth32Float, depth_write_enabled: Some(false), depth_compare: Some(CompareFunction::GreaterEqual), stencil: default(), bias: default() }),
+            ..default()
+        });
+        pipes.spray = Some((format, id));
+    }
+}
+
+#[derive(Resource)]
+struct MistBind(BindGroup);
+#[derive(Component)]
+struct SprayBind(BindGroup);
+
+#[allow(clippy::too_many_arguments)]
+fn bind(
+    mut commands: Commands,
+    pipes: Res<Pipes>,
+    cache: Res<PipelineCache>,
+    device: Res<RenderDevice>,
+    queue: Res<RenderQueue>,
+    images: Res<RenderAssets<GpuImage>>,
+    (maps, next, env, jets): (Option<Res<AirMaps>>, Option<Res<Next>>, Option<Res<EnvCopy>>, Option<Res<Jets>>),
+    air: Res<ComponentUniforms<Air>>,
+    views: Query<(Entity, &ViewDepthStencilTexture), With<Air>>,
+) {
+    let (Some(maps), Some(next), Some(env), Some(jets), Some(air)) = (maps, next, env, jets, air.uniforms().binding()) else { return };
+    let get = |h: &Handle<Image>| images.get(h).map(|g| &g.texture_view);
+    let (Some(fog), Some(mist), Some(sun), Some(light), Some(next)) = (get(&maps.fog), get(&maps.mist), get(&maps.sun), get(&maps.light), get(&next.0)) else { return };
+    let mut e = UniformBuffer::from(env.env);
+    e.write_buffer(&device, &queue);
+    let mut now = UniformBuffer::from(jets.now);
+    now.write_buffer(&device, &queue);
+    let mut list = jets.jets.clone();
+    if list.is_empty() {
+        list.push(default());
+    }
+    let mut leaks = StorageBuffer::from(list);
+    leaks.write_buffer(&device, &queue);
+    let g = device.create_bind_group("mist", &cache.get_bind_group_layout(&pipes.mist_layout), &BindGroupEntries::sequential((&e, &now, &leaks, mist, &pipes.smp, next)));
+    commands.insert_resource(MistBind(g));
+    for (entity, depth) in &views {
+        let Some(depth) = depth.attachment.depth_stencil_views().depth_only_view() else { continue };
+        let g = device.create_bind_group(
+            "spray",
+            &cache.get_bind_group_layout(&pipes.spray_layout),
+            &BindGroupEntries::sequential((&e, air.clone(), &leaks, &pipes.smp, sun, light, mist, fog, depth)),
+        );
+        commands.entity(entity).insert(SprayBind(g));
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn step(
+    pipes: Res<Pipes>,
+    cache: Res<PipelineCache>,
+    group: Option<Res<MistBind>>,
+    maps: Option<Res<AirMaps>>,
+    next: Option<Res<Next>>,
+    jets: Option<Res<Jets>>,
+    images: Res<RenderAssets<GpuImage>>,
+    mut ctx: RenderContext,
+) {
+    let (Some(group), Some(maps), Some(next), Some(jets)) = (group, maps, next, jets) else { return };
+    let (Some(p), Some(a), Some(b)) = (cache.get_compute_pipeline(pipes.mist), images.get(&maps.mist), images.get(&next.0)) else { return };
+    for _ in 0..jets.steps {
+        {
+            let mut pass = ctx.command_encoder().begin_compute_pass(&ComputePassDescriptor { label: Some("mist"), ..default() });
+            pass.set_pipeline(p);
+            pass.set_bind_group(0, &group.0, &[]);
+            pass.dispatch_workgroups(GRID.x.div_ceil(4), GRID.y.div_ceil(4), GRID.z.div_ceil(4));
+        }
+        ctx.command_encoder().copy_texture_to_texture(b.texture.as_image_copy(), a.texture.as_image_copy(), Extent3d { width: GRID.x, height: GRID.y, depth_or_array_layers: GRID.z });
+    }
+}
+
+fn draw(
+    view: ViewQuery<(&ViewTarget, &ViewDepthStencilTexture, &DynamicUniformIndex<Air>, &SprayBind)>,
+    pipes: Res<Pipes>,
+    cache: Res<PipelineCache>,
+    jets: Option<Res<Jets>>,
+    mut ctx: RenderContext,
+) {
+    let (target, depth, index, group) = view.into_inner();
+    let Some(jets) = jets else { return };
+    let (Some(p), Some(z)) = (pipes.spray.and_then(|(_, id)| cache.get_render_pipeline(id)), depth.attachment.depth_stencil_views().depth_only_view()) else { return };
+    if jets.jets.is_empty() {
+        return;
+    }
+    let mut pass = ctx.command_encoder().begin_render_pass(&RenderPassDescriptor {
+        label: Some("spray"),
+        color_attachments: &[Some(RenderPassColorAttachment { view: target.main_texture_view(), depth_slice: None, resolve_target: None, ops: Operations { load: LoadOp::Load, store: StoreOp::Store } })],
+        // only read, so the shader can look at it too
+        depth_stencil_attachment: Some(RenderPassDepthStencilAttachment { view: z, depth_ops: None, stencil_ops: None }),
+        ..default()
+    });
+    pass.set_pipeline(p);
+    pass.set_bind_group(0, &group.0, &[index.index()]);
+    pass.set_index_buffer(*pipes.index.slice(..), IndexFormat::Uint32);
+    for (i, j) in jets.jets.iter().enumerate() {
+        let n = (j.more.z as u32).min(pipes.quads);
+        pass.draw_indexed(0..n * 6, 0, i as u32..i as u32 + 1);
+    }
+}

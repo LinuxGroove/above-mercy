@@ -33,6 +33,10 @@ pub struct Air {
     pub haze: Vec4,
     /// The grid's far end, the near plane, the frame.
     pub far: Vec4,
+    pub to_clip: Mat4,
+    /// The frame's size, how long the shutter is open, and how big a pixel is
+    /// a metre away.
+    pub frame: Vec4,
 }
 
 /// The film: exposure, colour, vignette and grain.
@@ -65,8 +69,8 @@ pub struct AirMaps {
 
 #[derive(Resource, Clone, Copy, ShaderType, ExtractResource)]
 #[extract_app(RenderApp)]
-struct EnvCopy {
-    env: Env,
+pub struct EnvCopy {
+    pub env: Env,
 }
 
 pub fn storage(size: UVec3, format: TextureFormat) -> Image {
@@ -107,12 +111,9 @@ pub fn plugin(app: &mut App) {
 }
 
 fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, maps: Res<Maps>) {
-    let mist = crate::load::raw(vec![0; 8], 1, 1, 1, TextureFormat::Rgba16Float, 1);
-    let mut mist = mist;
-    mist.texture_descriptor.dimension = TextureDimension::D3;
     commands.insert_resource(AirMaps {
         fog: images.add(storage(GRID, TextureFormat::Rgba16Float)),
-        mist: images.add(mist),
+        mist: images.add(crate::water::mist()),
         sky: maps.sky.clone(),
         sun: maps.air_sun.clone(),
         light: maps.air_light.clone(),
@@ -120,22 +121,26 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, maps: Res<Ma
     });
 }
 
-fn follow(env: Res<Env>, mut copy: ResMut<EnvCopy>, mut cams: Query<(&GlobalTransform, &Projection, &mut Air, &mut Grade)>, mut frame: Local<u32>) {
+fn follow(env: Res<Env>, mut copy: ResMut<EnvCopy>, mut cams: Query<(&GlobalTransform, &Projection, &Camera, &mut Air, &mut Grade)>, mut frame: Local<u32>) {
     copy.env = *env;
     *frame = frame.wrapping_add(1);
-    for (t, p, mut air, mut grade) in &mut cams {
+    for (t, p, cam, mut air, mut grade) in &mut cams {
         let Projection::Perspective(p) = p else { continue };
         let h = (p.fov * 0.5).tan();
         air.clip_to_dir = Mat4::from_cols((t.right() * h * p.aspect_ratio).extend(0.0), (t.up() * h).extend(0.0), t.forward().extend(0.0), Vec4::ZERO);
         air.eye = t.translation().extend(1.0);
         air.far = Vec4::new(9000.0, p.near, (*frame % 64) as f32, 0.0);
+        air.to_clip = cam.clip_from_view() * t.to_matrix().inverse();
+        let size = cam.physical_target_size().unwrap_or(UVec2::new(1920, 1080)).as_vec2();
+        // a slow shutter is what makes falling water read as water
+        air.frame = Vec4::new(size.x, size.y, 1.0 / 26.0, 2.0 * h / size.y);
         grade.look.y = env.sun.w;
         grade.look.z = p.aspect_ratio;
     }
 }
 
 #[derive(Resource)]
-struct Pipes {
+pub struct Pipes {
     march_layout: BindGroupLayoutDescriptor,
     apply_layout: BindGroupLayoutDescriptor,
     grade_layout: BindGroupLayoutDescriptor,
@@ -222,7 +227,7 @@ fn pipelines(mut pipes: ResMut<Pipes>, cache: Res<PipelineCache>, full: Res<Full
 }
 
 #[derive(Component)]
-struct AirBinds {
+pub struct AirBinds {
     march: BindGroup,
     apply: BindGroup,
 }
@@ -272,7 +277,7 @@ fn bind(
     }
 }
 
-fn march(view: ViewQuery<(&DynamicUniformIndex<Air>, &AirBinds)>, pipes: Res<Pipes>, cache: Res<PipelineCache>, mut ctx: RenderContext) {
+pub fn march(view: ViewQuery<(&DynamicUniformIndex<Air>, &AirBinds)>, pipes: Res<Pipes>, cache: Res<PipelineCache>, mut ctx: RenderContext) {
     let (index, binds) = view.into_inner();
     let Some(p) = cache.get_compute_pipeline(pipes.march) else { return };
     let mut pass = ctx.command_encoder().begin_compute_pass(&ComputePassDescriptor { label: Some("air_march"), ..default() });
@@ -291,7 +296,7 @@ fn full_pass<'a>(ctx: &'a mut RenderContext, view: &'a TextureView, label: &'sta
         })
 }
 
-fn apply(view: ViewQuery<(&ViewTarget, &DynamicUniformIndex<Air>, &AirBinds)>, pipes: Res<Pipes>, cache: Res<PipelineCache>, mut ctx: RenderContext) {
+pub fn apply(view: ViewQuery<(&ViewTarget, &DynamicUniformIndex<Air>, &AirBinds)>, pipes: Res<Pipes>, cache: Res<PipelineCache>, mut ctx: RenderContext) {
     let (target, index, binds) = view.into_inner();
     let Some(p) = pipes.apply.and_then(|(_, id)| cache.get_render_pipeline(id)) else { return };
     let mut pass = full_pass(&mut ctx, target.main_texture_view(), "air_apply", true);
