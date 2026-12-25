@@ -12,9 +12,11 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, BlendComponent, BlendFactor, BlendOperation, BlendState, RenderPipelineDescriptor, SpecializedMeshPipelineError, TextureFormat};
 use bevy::shader::ShaderRef;
 
+use crate::breach::Breach;
 use crate::cracks::{Wall, on_face};
 use crate::load;
 use crate::look::{Env, Maps, shader, sun};
+use crate::solid::Solid;
 
 const SHADE: Handle<Shader> = bevy::asset::uuid_handle!("6e0a1f0e-3a43-4c0a-9a0f-0d5d1f0c7a08");
 const FLAME: Handle<Shader> = bevy::asset::uuid_handle!("6e0a1f0e-3a43-4c0a-9a0f-0d5d1f0c7a09");
@@ -116,6 +118,8 @@ pub struct Pilot {
     pub firing: bool,
     /// Where the lance would hit, if it reaches.
     pub aim: Option<Vec3>,
+    /// How much of its full distance the camera has room to keep.
+    arm: f32,
     /// Holds everything where the first mockup has it.
     pub posed: bool,
 }
@@ -137,6 +141,7 @@ pub fn plugin(app: &mut App) {
         .insert_resource(DirectionalLightShadowMap { size: 2048 })
         .add_systems(Startup, build)
         .init_resource::<Sticks>()
+        .insert_resource(Solid::read())
         .add_systems(Update, (read, crate::film::act, fly, follow, wear).chain());
 }
 
@@ -234,7 +239,7 @@ pub fn read(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<ButtonI
     }
     let dt = time.delta_secs().min(0.05);
     let key = |a: KeyCode| keys.pressed(a) as i32 as f32;
-    let mut go = Vec3::new(key(KeyCode::KeyD) - key(KeyCode::KeyA), key(KeyCode::Space) - key(KeyCode::ControlLeft).max(key(KeyCode::KeyC)), key(KeyCode::KeyW) - key(KeyCode::KeyS));
+    let mut go = Vec3::new(key(KeyCode::KeyD) - key(KeyCode::KeyA), key(KeyCode::Space) - [KeyCode::ControlLeft, KeyCode::ShiftLeft, KeyCode::KeyC].map(key).into_iter().fold(0.0, f32::max), key(KeyCode::KeyW) - key(KeyCode::KeyS));
     let mut turn = -moved.delta * 0.0022;
     let mut fire = mouse.pressed(MouseButton::Left);
     for pad in &pads {
@@ -242,14 +247,14 @@ pub fn read(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<ButtonI
         let curve = |v: f32| v * v.abs().powf(0.6);
         let r = pad.right_stick();
         go += Vec3::new(l.x, 0.0, l.y);
-        go.y += pad.pressed(GamepadButton::South) as i32 as f32 + pad.get(GamepadButton::LeftTrigger2).unwrap_or(0.0) - pad.pressed(GamepadButton::East) as i32 as f32;
+        go.y += pad.pressed(GamepadButton::South) as i32 as f32 + pad.get(GamepadButton::LeftTrigger2).unwrap_or(0.0) - pad.any_pressed([GamepadButton::East, GamepadButton::LeftTrigger]) as i32 as f32;
         turn += Vec2::new(-curve(r.x) * 2.3, curve(r.y) * 1.6) * dt;
         fire |= pad.get(GamepadButton::RightTrigger2).unwrap_or(0.0) > 0.3;
     }
     *sticks = Sticks { go, turn, fire };
 }
 
-pub fn fly(time: Res<Time>, sticks: Res<Sticks>, mut pilot: ResMut<Pilot>, mut wall: ResMut<Wall>) {
+pub fn fly(time: Res<Time>, sticks: Res<Sticks>, solid: Res<Solid>, breach: Res<Breach>, mut pilot: ResMut<Pilot>, mut wall: ResMut<Wall>) {
     let dt = time.delta_secs().min(0.05);
     if pilot.posed {
         return;
@@ -266,17 +271,13 @@ pub fn fly(time: Res<Time>, sticks: Res<Sticks>, mut pilot: ResMut<Pilot>, mut w
     let was = pilot.vel;
     let step = (want - was) * (1.0 - (-grip * dt).exp());
     pilot.vel += step;
-    let mut at = pilot.at + pilot.vel * dt;
-    // off the wall, and under the sky
-    let (_, off) = on_face(at);
-    if off < 1.6 && at.y < 212.0 {
-        let n = crate::cracks::face(on_face(at).0).1;
-        at += n * (1.6 - off);
-        let into = pilot.vel.dot(n).min(0.0);
-        pilot.vel -= n * into;
-    }
-    at.y = at.y.clamp(-3.0, 330.0);
-    pilot.at = at;
+    let (mut at, mut vel) = (pilot.at, pilot.vel);
+    solid.go(&mut at, &mut vel, dt, &breach);
+    (pilot.at, pilot.vel) = (at, vel);
+    // the camera comes in close rather than go into something
+    let room = solid.clear(at, reach(&pilot, 1.0), &breach);
+    let quick = if room < pilot.arm { 40.0 } else { 2.5 };
+    pilot.arm += (room - pilot.arm) * (1.0 - (-quick * dt).exp());
     let force = if dt > 0.0 { step / dt } else { Vec3::ZERO };
     let feel = pilot.vel * 0.020 + force * 0.010;
     let lean = Vec2::new(feel.dot(flat), feel.dot(right)).clamp_length_max(0.85);
@@ -287,7 +288,7 @@ pub fn fly(time: Res<Time>, sticks: Res<Sticks>, mut pilot: ResMut<Pilot>, mut w
     // where the lance points: from the eye, onto the wall
     let (eye, dir) = (eye(&pilot), ahead(pilot.look));
     pilot.aim = None;
-    let mut s = 2.0;
+    let mut s = (4.1 * pilot.arm - 2.1).max(0.3);
     while s < LANCE + 5.0 {
         let p = eye + dir * s;
         if p.y < 210.0 && on_face(p).1 < 0.05 {
@@ -308,10 +309,15 @@ pub fn fly(time: Res<Time>, sticks: Res<Sticks>, mut pilot: ResMut<Pilot>, mut w
 }
 
 pub fn eye(p: &Pilot) -> Vec3 {
+    reach(p, p.arm)
+}
+
+/// Where the camera is with this much of its distance.
+fn reach(p: &Pilot, arm: f32) -> Vec3 {
     let f = ahead(p.look);
     let right = Vec3::new(p.look.x.cos(), 0.0, -p.look.x.sin());
     let up = right.cross(f);
-    p.at - f * 4.1 + right * 1.5 + up * 0.55
+    p.at + (right * 1.5 + up * 0.55 - f * 4.1) * arm
 }
 
 fn turned(p: &Pilot) -> Quat {
@@ -376,7 +382,7 @@ fn wear(
 
 impl Pilot {
     pub fn new(at: Vec3, look: Vec2) -> Pilot {
-        Pilot { at, vel: Vec3::ZERO, look, lean: Vec2::ZERO, legs: Vec2::ZERO, thrust: 0.7, tank: 1.0, firing: false, aim: None, posed: false }
+        Pilot { at, vel: Vec3::ZERO, look, lean: Vec2::ZERO, legs: Vec2::ZERO, thrust: 0.7, tank: 1.0, firing: false, aim: None, arm: 1.0, posed: false }
     }
     /// Just as the first mockup has them, for a camera looking from `eye` to `to`.
     pub fn posed(eye: Vec3, to: Vec3) -> Pilot {

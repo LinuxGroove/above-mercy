@@ -1,0 +1,329 @@
+//! Mercy, downriver: its shops and houses, the wet street, the trees, and the
+//! one picture of the sun's shadow over all of it.
+
+use bevy::camera::visibility::NoFrustumCulling;
+use bevy::image::{ImageAddressMode, ImageCompareFunction, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
+use bevy::light::{NotShadowCaster, NotShadowReceiver};
+use bevy::mesh::{MeshTag, MeshVertexBufferLayoutRef};
+use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
+use bevy::prelude::*;
+use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError, TextureFormat};
+use bevy::shader::ShaderRef;
+
+use crate::load;
+use crate::look::{self, Env, Maps};
+
+pub const TOWN: Handle<Shader> = bevy::asset::uuid_handle!("6e0a1f0e-3a43-4c0a-9a0f-0d5d1f0c7a41");
+pub const TREE: Handle<Shader> = bevy::asset::uuid_handle!("6e0a1f0e-3a43-4c0a-9a0f-0d5d1f0c7a42");
+
+/// How the shadow picture lies over the town (`FromSun` in sunmap.wesl).
+#[derive(Clone, Copy, ShaderType, Debug)]
+pub struct FromSun {
+    right: Vec4,
+    up: Vec4,
+    toward: Vec4,
+    over: Vec4,
+}
+
+#[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
+pub struct TownMaterial {
+    #[uniform(0)]
+    env: Env,
+    #[texture(1, dimension = "2d_array")]
+    #[sampler(2)]
+    scan_color: Handle<Image>,
+    #[texture(3, dimension = "2d_array")]
+    scan_shape: Handle<Image>,
+    #[texture(4)]
+    #[sampler(5)]
+    sky: Handle<Image>,
+    #[texture(6)]
+    #[sampler(7)]
+    street: Handle<Image>,
+    #[texture(8, sample_type = "depth")]
+    #[sampler(9, sampler_type = "comparison")]
+    shadow: Handle<Image>,
+    #[uniform(10)]
+    from_sun: FromSun,
+    /// Where each piece is, so the water can take it whole.
+    #[texture(11, filterable = false)]
+    pieces: Handle<Image>,
+}
+
+#[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
+pub struct TreeMaterial {
+    #[uniform(0)]
+    env: Env,
+    #[texture(1)]
+    #[sampler(2)]
+    leaves: Handle<Image>,
+    #[texture(4)]
+    #[sampler(5)]
+    sky: Handle<Image>,
+    #[texture(8, sample_type = "depth")]
+    #[sampler(9, sampler_type = "comparison")]
+    shadow: Handle<Image>,
+    #[uniform(10)]
+    from_sun: FromSun,
+}
+
+/// What the packed corners are to the shaders, and that both sides show.
+fn packed(d: &mut RenderPipelineDescriptor, layout: &MeshVertexBufferLayoutRef) -> Result<(), SpecializedMeshPipelineError> {
+    d.primitive.cull_mode = None;
+    d.vertex.buffers = vec![layout.0.get_layout(&[
+        Mesh::ATTRIBUTE_POSITION.at_shader_location(0),
+        load::FACING.at_shader_location(1),
+        load::TINT.at_shader_location(2),
+        load::LIGHT.at_shader_location(3),
+        load::BENT.at_shader_location(4),
+        load::MAKE.at_shader_location(5),
+    ])?];
+    Ok(())
+}
+
+impl Material for TownMaterial {
+    fn vertex_shader() -> ShaderRef {
+        TOWN.into()
+    }
+    fn fragment_shader() -> ShaderRef {
+        TOWN.into()
+    }
+    fn enable_shadows() -> bool {
+        false
+    }
+    fn specialize(_: &MaterialPipeline, d: &mut RenderPipelineDescriptor, layout: &MeshVertexBufferLayoutRef, _: MaterialPipelineKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
+        packed(d, layout)
+    }
+}
+
+impl Material for TreeMaterial {
+    fn vertex_shader() -> ShaderRef {
+        TREE.into()
+    }
+    fn fragment_shader() -> ShaderRef {
+        TREE.into()
+    }
+    fn enable_shadows() -> bool {
+        false
+    }
+    fn specialize(_: &MaterialPipeline, d: &mut RenderPipelineDescriptor, layout: &MeshVertexBufferLayoutRef, _: MaterialPipelineKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
+        packed(d, layout)
+    }
+}
+
+/// One of the town's trees, and which of its sizes is out.
+#[derive(Component)]
+struct Tree {
+    kind: usize,
+    size: usize,
+}
+
+#[derive(Resource)]
+struct Town {
+    stone: Handle<TownMaterial>,
+    leaf: Handle<TreeMaterial>,
+    trees: Vec<Handle<Mesh>>,
+}
+
+/// Trees come in this many sizes, whole first.
+const SIZES: usize = 3;
+/// How far off each smaller one takes over.
+const FAR: [f32; 2] = [70.0, 210.0];
+
+pub fn plugin(app: &mut App) {
+    app.add_plugins((MaterialPlugin::<TownMaterial>::default(), MaterialPlugin::<TreeMaterial>::default()));
+    let sun = include_str!("shaders/sunmap.wesl");
+    let mut shaders = app.world_mut().resource_mut::<Assets<Shader>>();
+    let _ = shaders.insert(&TOWN, look::shader_with("town.wesl", include_str!("shaders/town.wesl"), &[("sunmap.wesl", sun), ("flood.wesl", crate::breach::FLOOD)]));
+    let _ = shaders.insert(&TREE, look::shader_with("tree.wesl", include_str!("shaders/tree.wesl"), &[("sunmap.wesl", sun), ("flood.wesl", crate::breach::FLOOD)]));
+    app.add_systems(Startup, build).add_systems(PostUpdate, (tell, thin_out));
+}
+
+fn floats(b: &[u8]) -> Vec<f32> {
+    b.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect()
+}
+
+/// The shadow picture, unpacked: how far the sun's light gets.
+fn shadow() -> (Image, FromSun) {
+    const S: usize = 4096;
+    let raw = zstd::decode_all(&load::bytes("bake/town_sun.z")[..]).expect("the town's shadow");
+    let h = floats(&raw[..72]);
+    let (low, high) = raw[72..].split_at(S * S);
+    // each number is how much it differs from the one before it in its row
+    let mut out = Vec::with_capacity(S * S * 2);
+    for (l, h) in low.chunks_exact(S).zip(high.chunks_exact(S)) {
+        let mut v = 0u16;
+        for (l, h) in l.iter().zip(h) {
+            v = v.wrapping_add(u16::from_le_bytes([*l, *h]));
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    let mut im = load::raw(out, S as u32, S as u32, 1, TextureFormat::Depth16Unorm, 1);
+    im.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        mag_filter: ImageFilterMode::Linear,
+        min_filter: ImageFilterMode::Linear,
+        compare: Some(ImageCompareFunction::LessEqual),
+        ..default()
+    });
+    let from = FromSun {
+        right: Vec4::new(h[0], h[1], h[2], h[3]),
+        up: Vec4::new(h[6], h[7], h[8], h[9]),
+        toward: look::sun().extend(h[13]),
+        over: Vec4::new(1.0 / (h[4] - h[3]), 1.0 / (h[10] - h[9]), 1.0 / (h[13] - h[12]), 0.14),
+    };
+    (im, from)
+}
+
+/// A picture with its smaller sizes.
+fn picture(name: &str, u: ImageAddressMode, aniso: u16) -> Image {
+    let im = load::picture(name).to_rgba8();
+    let (w, h) = im.dimensions();
+    let (data, n) = load::mips(im.into_raw(), w as usize, h as usize, false);
+    let mut im = load::raw(data, w, h, 1, TextureFormat::Rgba8Unorm, n);
+    im.sampler = load::sampler(u, ImageAddressMode::ClampToEdge, aniso);
+    im
+}
+
+/// What each piece is and the box round it, two texels to a piece.
+fn pieces() -> Image {
+    let raw = load::bytes("bake/pieces.bin");
+    let n = u32::from_le_bytes(raw[..4].try_into().unwrap());
+    let (mut lo, mut hi) = (vec![], vec![]);
+    for p in raw[4..].chunks_exact(28) {
+        let sort = u32::from_le_bytes(p[..4].try_into().unwrap()) as f32;
+        let b = floats(&p[4..]);
+        for (to, v) in [(&mut lo, [b[0], b[1], b[2], sort]), (&mut hi, [b[3], b[4], b[5], 0.0])] {
+            to.extend(v.iter().flat_map(|f| f.to_le_bytes()));
+        }
+    }
+    lo.extend(hi);
+    load::raw(lo, n, 2, 1, TextureFormat::Rgba32Float, 1)
+}
+
+/// What the flood throws up as it goes through: boards, beams, bricks and bits
+/// of roof, each a box the shader finds a place for.
+fn wreckage(count: u32) -> Mesh {
+    let mut dice = crate::cracks::Dice::new(31);
+    // what it's made of: its kind in town.wesl, its colour, and its size
+    let sorts: [(u8, [f32; 3], [f32; 2], [f32; 2], [f32; 2]); 7] = [
+        (0, [0.38, 0.27, 0.17], [1.5, 5.0], [0.2, 0.26], [0.05, 0.08]),
+        (0, [0.55, 0.52, 0.46], [1.0, 3.5], [0.16, 0.2], [0.04, 0.05]),
+        (0, [0.20, 0.13, 0.08], [2.0, 6.0], [0.14, 0.18], [0.14, 0.18]),
+        (1, [0.33, 0.12, 0.075], [0.4, 1.6], [0.3, 0.9], [0.24, 0.36]),
+        (5, [0.10, 0.09, 0.085], [1.0, 3.0], [0.4, 1.3], [0.08, 0.14]),
+        (4, [0.50, 0.50, 0.47], [1.2, 4.0], [0.8, 2.2], [0.05, 0.1]),
+        (0, [0.16, 0.16, 0.17], [0.8, 3.0], [0.5, 1.5], [0.02, 0.05]),
+    ];
+    let (mut pos, mut facing, mut tint, mut light, mut bent, mut make, mut index) = (vec![], vec![], vec![], vec![], vec![], vec![], vec![]);
+    for k in 0..count {
+        let (kind, c, a, b, t) = sorts[(dice.f() * 6.999) as usize];
+        let half = Vec3::new(dice.range(a[0], a[1]), dice.range(t[0], t[1]), dice.range(b[0], b[1])) * 0.5;
+        let shade = dice.range(0.7, 1.2);
+        for axis in 0..3 {
+            for side in [-1.0f32, 1.0] {
+                let at = pos.len() as u32;
+                let mut n = Vec3::ZERO;
+                n[axis] = side;
+                let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+                for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0f32)] {
+                    let mut p = n * half;
+                    p[u] = half[u] * x;
+                    p[v] = half[v] * y;
+                    pos.push(p.to_array());
+                    facing.push([(n.x * 32767.0) as i16, (n.y * 32767.0) as i16, (n.z * 32767.0) as i16, (4000 + k) as i16]);
+                    let c = c.map(|c| ((c * shade).sqrt().min(1.0) * 255.0) as u8);
+                    tint.push([c[0], c[1], c[2], 190]);
+                    light.push([60u8, 62, 66, 200]);
+                    bent.push([0i8, 127, 0, 0]);
+                    make.push([kind, 0, 0, (dice.f() * 255.0) as u8]);
+                }
+                index.extend([0, 1, 2, 0, 2, 3].map(|i| at + i));
+            }
+        }
+    }
+    use bevy::mesh::VertexAttributeValues as V;
+    Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(load::FACING, V::Snorm16x4(facing))
+        .with_inserted_attribute(load::TINT, V::Unorm8x4(tint))
+        .with_inserted_attribute(load::LIGHT, V::Unorm8x4(light))
+        .with_inserted_attribute(load::BENT, V::Snorm8x4(bent))
+        .with_inserted_attribute(load::MAKE, V::Unorm8x4(make))
+        .with_inserted_indices(bevy::mesh::Indices::U32(index))
+}
+
+/// The bits the flood throws, out of sight until it gets here.
+#[derive(Component)]
+struct Wreckage;
+
+fn build(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut images: ResMut<Assets<Image>>,
+    mut stones: ResMut<Assets<TownMaterial>>,
+    mut leaves: ResMut<Assets<TreeMaterial>>,
+    maps: Res<Maps>,
+    env: Res<Env>,
+) {
+    let (shadow, from_sun) = shadow();
+    let shadow = images.add(shadow);
+    let stone = stones.add(TownMaterial {
+        env: *env,
+        scan_color: maps.scan_color.clone(),
+        scan_shape: maps.scan_shape.clone(),
+        sky: maps.sky.clone(),
+        street: images.add(picture("bake/street.png", ImageAddressMode::ClampToEdge, 4)),
+        shadow: shadow.clone(),
+        from_sun,
+        pieces: images.add(pieces()),
+    });
+    let leaf = leaves.add(TreeMaterial { env: *env, leaves: images.add(picture("bake/leaves.png", ImageAddressMode::ClampToEdge, 4)), sky: maps.sky.clone(), shadow, from_sun });
+    let still = || (NotShadowCaster, NotShadowReceiver);
+    for mesh in load::meshes("town") {
+        commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(stone.clone()), Transform::IDENTITY, still()));
+    }
+    commands.spawn((Mesh3d(meshes.add(wreckage(if crate::PHONE { 300 } else { 1100 }))), MeshMaterial3d(stone.clone()), Transform::IDENTITY, NoFrustumCulling, Wreckage, Visibility::Hidden, still()));
+    let trees: Vec<_> = load::meshes("trees").into_iter().map(|m| meshes.add(m)).collect();
+    let stand = load::bytes("bake/trees.bin");
+    for t in stand[4..].chunks_exact(36) {
+        let kind = u32::from_le_bytes(t[..4].try_into().unwrap()) as usize;
+        let f = floats(&t[4..]);
+        // the light where it stands, as one number
+        let [r, g, b] = [f[5], f[6], f[7]].map(|c| ((c / 32.0).clamp(0.0, 1.0).sqrt() * 255.0) as u32);
+        commands.spawn((
+            Tree { kind, size: SIZES - 1 },
+            Mesh3d(trees[kind * SIZES + SIZES - 1].clone()),
+            MeshMaterial3d(leaf.clone()),
+            Transform::from_xyz(f[0], f[1], f[2]).with_rotation(Quat::from_rotation_y(f[3])).with_scale(Vec3::splat(f[4])),
+            MeshTag::new(r | g << 8 | b << 16),
+            still(),
+        ));
+    }
+    commands.insert_resource(Town { stone, leaf, trees });
+}
+
+fn tell(env: Res<Env>, town: Res<Town>, mut bits: Query<&mut Visibility, With<Wreckage>>, mut stones: ResMut<Assets<TownMaterial>>, mut leaves: ResMut<Assets<TreeMaterial>>) {
+    for mut v in &mut bits {
+        v.set_if_neq(if env.broke.x > 20.0 { Visibility::Inherited } else { Visibility::Hidden });
+    }
+    if let Some(mut m) = stones.get_mut(&town.stone) {
+        m.env = *env;
+    }
+    if let Some(mut m) = leaves.get_mut(&town.leaf) {
+        m.env = *env;
+    }
+}
+
+/// Trees further off have fewer, bigger sprays.
+fn thin_out(town: Res<Town>, cam: Query<&Transform, With<Camera3d>>, mut trees: Query<(&Transform, &mut Tree, &mut Mesh3d), Without<Camera3d>>) {
+    let Ok(cam) = cam.single() else { return };
+    for (at, mut tree, mut mesh) in &mut trees {
+        let d = at.translation.distance(cam.translation) / at.scale.x;
+        // a little further to change back, so none flickers between two
+        let size = FAR.iter().enumerate().filter(|(i, f)| d > **f * if tree.size > *i { 0.94 } else { 1.0 }).count();
+        if size != tree.size {
+            tree.size = size;
+            mesh.0 = town.trees[tree.kind * SIZES + size].clone();
+        }
+    }
+}

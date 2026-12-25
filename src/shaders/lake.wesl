@@ -89,7 +89,7 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     let px = length(fwidth(p.xz));
     // gusts darken the water in patches
     let gust = 0.55 + 0.7 * smoothstep(-0.3, 0.5, noise2(p.xz / 210.0 + t * 0.012).x + 0.5 * noise2(p.xz / 70.0 - t * 0.02).x);
-    let w = waves(p.xz, t, px, select(gust, 2.6, river));
+    let w = waves(p.xz, t, px, select(gust, mix(2.6, 1.3, smoothstep(420.0, 800.0, p.x)), river));
     // drawn down where it pours out, and pulled into streaks
     let pull = i.fall.w;
     let rush = noise2(vec2(i.q.x / 2.6, (i.q.y - t * 17.0) / 22.0)) * vec3(1.0, 0.38, 0.045) + noise2(vec2(i.q.x / 0.8, (i.q.y - t * 19.0) / 7.0)) * vec3(0.5, 0.6, 0.07);
@@ -134,9 +134,13 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     }
     if river {
         // white water below the falls
-        let f = noise2(vec2(p.x * 0.10 - t * 1.1, p.z * 0.22)).x + 0.6 * noise2(vec2(p.x * 0.33 - t * 2.0, p.z * 0.6)).x + 0.4 * noise2(vec2(p.x * 1.1 - t * 3.0, p.z * 1.6)).x;
+        let bend = noise2(p.xz / 19.0).yz * 7.0;
+        let q = p.xz + bend;
+        let f = noise2(vec2(q.x * 0.10 - t * 1.1, q.y * 0.17)).x + 0.6 * noise2(vec2(q.x * 0.33 - t * 2.0, q.y * 0.45)).x + 0.4 * noise2(vec2(p.x * 1.1 - t * 3.0, p.z * 1.6)).x * (1.0 - smoothstep(0.2, 0.7, px));
+        // rapids under the dam, only a riffle here and there by the town
         let near = 1.0 - smoothstep(130.0, 420.0, p.x);
-        let k = smoothstep(0.25 - near * 0.45, 0.75 - near * 0.3, f);
+        let calm = smoothstep(420.0, 800.0, p.x) * (0.75 - 0.55 * smoothstep(0.1, 0.5, noise2(p.xz / 60.0 + 4.0).x));
+        let k = smoothstep(0.25 - near * 0.45 + calm * 0.6, 0.75 - near * 0.3 + calm * 0.6, f);
         c = mix(c, vec3(0.78, 0.8, 0.8) / PI * (amb * PI + env.sun_color.rgb * sun * 0.5), k * 0.85);
     }
     return vec4(c, moves);

@@ -16,10 +16,13 @@ use bevy::shader::ShaderRef;
 
 use crate::cracks::{Dice, Wall, thick};
 use crate::load;
-use crate::look::{Env, Maps, shader};
+use crate::look::{Env, Maps, shader, shader_with};
 
 const RUBBLE: Handle<Shader> = bevy::asset::uuid_handle!("6e0a1f0e-3a43-4c0a-9a0f-0d5d1f0c7a31");
 const TORRENT: Handle<Shader> = bevy::asset::uuid_handle!("6e0a1f0e-3a43-4c0a-9a0f-0d5d1f0c7a32");
+
+/// Where the flood is and what it does to things, for every shader it touches.
+pub const FLOOD: &str = include_str!("shaders/flood.wesl");
 
 const MIDDLE: MeshVertexAttribute = MeshVertexAttribute::new("Middle", 988_540_111, VertexFormat::Float32x4);
 const MORE: MeshVertexAttribute = MeshVertexAttribute::new("More", 988_540_112, VertexFormat::Float32x4);
@@ -359,7 +362,7 @@ pub fn plugin(app: &mut App) {
     {
         let mut shaders = app.world_mut().resource_mut::<Assets<Shader>>();
         let _ = shaders.insert(&RUBBLE, shader("rubble.wesl", include_str!("shaders/rubble.wesl")));
-        let _ = shaders.insert(&TORRENT, shader("torrent.wesl", include_str!("shaders/torrent.wesl")));
+        let _ = shaders.insert(&TORRENT, shader_with("torrent.wesl", include_str!("shaders/torrent.wesl"), &[("flood.wesl", FLOOD)]));
     }
     app.add_systems(Startup, build).add_systems(Update, watch);
 }
@@ -374,7 +377,10 @@ fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut rubble: R
     }
     let fall = sheet(260, 380, |x, y| [-47.5 + 113.5 * x, -0.1 + 6.5 * y, 0.0]);
     let floor = sheet(400, 220, |x, y| [40.0 + 430.0 * x, -130.0 + 260.0 * y, 1.0]);
-    for m in [fall, floor] {
+    // the front: fine at its foot and over its crest, coarser back up the valley
+    let long = |f: f32| if f < 0.55 { f / 0.55 * 58.0 } else if f < 0.80 { 58.0 + (f - 0.55) / 0.25 * 66.0 } else { 124.0 * (640.0f32 / 124.0).powf((f - 0.80) / 0.20) };
+    let front = if crate::PHONE { sheet(420, 150, |x, y| [-300.0 + 600.0 * x, long(y), 2.0]) } else { sheet(1050, 300, |x, y| [-300.0 + 600.0 * x, long(y), 2.0]) };
+    for m in [fall, floor, front] {
         commands.spawn((Mesh3d(meshes.add(m)), MeshMaterial3d(t.clone()), still()));
     }
     commands.insert_resource(Parts { rubble: r, torrent: t });

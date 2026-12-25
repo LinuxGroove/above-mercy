@@ -1,0 +1,101 @@
+// The town's trees: limbs, and sprays of leaves cut out of a picture, moving
+// a little in the wind and letting the sun through.
+import bevy_pbr::render::mesh_view_bindings::view;
+import bevy_pbr::render::mesh_functions;
+
+@group(3) @binding(0) var<uniform> env: Env;
+@group(3) @binding(1) var leaves: texture_2d<f32>;
+@group(3) @binding(2) var leaves_sampler: sampler;
+@group(3) @binding(4) var sky: texture_2d<f32>;
+@group(3) @binding(5) var sky_sampler: sampler;
+@group(3) @binding(8) var shadow: texture_depth_2d;
+@group(3) @binding(9) var shadow_sampler: sampler_comparison;
+@group(3) @binding(10) var<uniform> from_sun: FromSun;
+
+struct In {
+    @builtin(instance_index) instance: u32,
+    @location(0) position: vec3<f32>,
+    @location(1) normal: vec4<f32>,
+    // its colour, and how much sky it sees through the crown
+    @location(2) color: vec4<f32>,
+    // where on the picture, whether it's a leaf, and dice
+    @location(3) uv: vec4<f32>,
+};
+struct Out {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) p: vec3<f32>,
+    @location(1) n: vec3<f32>,
+    @location(2) color: vec4<f32>,
+    @location(3) uv: vec4<f32>,
+    @location(4) @interpolate(flat) light: vec3<f32>,
+    // where it stood, and how far gone it is
+    @location(5) stood: vec4<f32>,
+};
+
+@vertex
+fn vertex(v: In) -> Out {
+    var o: Out;
+    let m = mesh_functions::get_world_from_local(v.instance);
+    var p = (m * vec4(v.position, 1.0)).xyz;
+    let t = env.sun.w;
+    let foot = m[3].xyz;
+    // the whole crown sways slowly and its sprays flutter
+    let high = max(v.position.y, 0.0) / 11.0;
+    let gust = 0.6 + 0.4 * sin(t * 0.37 + foot.x * 0.021 + foot.z * 0.013);
+    p += vec3(1.0, 0.0, 0.35) * high * high * gust * (0.16 * sin(t * 0.9 + foot.x * 0.3) + 0.05 * sin(t * 2.3 + foot.z));
+    p += v.uv.z * gust * 0.035 * vec3(sin(t * 3.1 + v.uv.w * 60.0), sin(t * 3.7 + v.uv.w * 90.0) * 0.7, cos(t * 2.7 + v.uv.w * 40.0));
+    var n = (m * vec4(v.normal.xyz, 0.0)).xyz;
+    o.stood = vec4(p, 0.0);
+    if env.broke.x > 20.0 {
+        // torn up by the roots
+        let c = foot + vec3(0.0, 3.5, 0.0);
+        let to = carried(p, n, c, v.instance * 31u + 9001u, 1.5);
+        p = to.p;
+        n = to.n;
+        o.stood.w = to.gone;
+    }
+    o.p = p;
+    o.clip = view.clip_from_world * vec4(p, 1.0);
+    o.n = n;
+    o.color = v.color;
+    o.uv = v.uv;
+    let tag = mesh_functions::get_tag(v.instance);
+    let l = vec3(f32(tag & 255u), f32((tag >> 8u) & 255u), f32((tag >> 16u) & 255u)) / 255.0;
+    o.light = l * l * 32.0;
+    return o;
+}
+
+@fragment
+fn fragment(i: Out) -> @location(0) vec4<f32> {
+    var c = i.color.rgb * i.color.rgb;
+    var n = normalize(i.n);
+    let leaf = i.uv.z > 0.5;
+    let v = normalize(view.world_position.xyz - i.p);
+    let px = max(length(dpdx(i.p)), length(dpdy(i.p)));
+    let q = textureSample(leaves, leaves_sampler, i.uv.xy);
+    var tone = 1.0;
+    if leaf {
+        // smaller sizes thin out as they blur, so they're let in sooner
+        if q.a < mix(0.5, 0.22, smoothstep(0.004, 0.04, px)) { discard; }
+        tone = 0.45 + q.b * 1.0;
+        n = normalize(n + vec3(q.x - 0.5, 0.0, q.y - 0.5) * 1.1);
+        // some have turned
+        c = mix(c * (0.7 + 0.8 * fract(i.uv.w * 7.0)), vec3(0.16, 0.13, 0.03), 0.30 * fract(i.uv.w * 13.0));
+    } else {
+        c *= 0.6 + 0.9 * noise3(i.stood.xyz * vec3(14.0, 2.5, 14.0));
+    }
+    c *= tone;
+    let sun = sunlit(i.stood.xyz, v * 1.2, px) * pilot_shadow(env, i.p);
+    let nl = dot(n, env.sun.xyz);
+    var o = c / PI * env.sun_color.rgb * sun * saturate(nl);
+    let sky_seen = pow(saturate(i.color.a), 0.8) * mix(0.65, 1.25, saturate(n.y * 0.5 + 0.5));
+    o += c / PI * i.light * sky_seen;
+    if leaf {
+        // the sun through them, and a sheen off them
+        let thru = mix(c, vec3(0.20, 0.26, 0.03) * tone, 0.5);
+        o += thru / PI * env.sun_color.rgb * sun * saturate(-nl * 0.8 + 0.2) * 0.75 * (0.6 + 1.2 * pow(saturate(dot(-v, env.sun.xyz)), 4.0));
+        o += ggx(n, v, env.sun.xyz, 0.45, vec3(0.04)) * env.sun_color.rgb * sun;
+        o += env_brdf(0.5, max(dot(n, v), 0.0), vec3(0.04)) * i.light / PI * sky_seen;
+    }
+    return vec4(o, max(0.35 * f32(leaf), saturate(i.stood.w * 3.0) * 0.8));
+}

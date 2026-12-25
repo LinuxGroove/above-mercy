@@ -13,11 +13,11 @@ Right now this is the look test: one view of the dam, in real time, against the 
 | Fly | Left stick | W A S D | Left stick, or a drag on the left |
 | Look | Right stick | Mouse | Right stick, or a drag on the right |
 | Rise | A or LT | Space | Rise, or push the left stick out onto it |
-| Sink | B | Ctrl or C | Sink |
-| Spray grout | RT | Left button | Hold Grout and drag to aim |
+| Sink | B or LB | Ctrl, Shift or C | Sink |
+| Spray grout | RT | Left click | Hold Grout and drag to aim |
 | Pause | Start | Escape | The button at the top left |
 
-F11 switches between a window and the whole screen, and `--windowed` starts in a window. It needs a graphics card with Vulkan (Metal on a Mac, DirectX 12 or Vulkan on Windows).
+The same list is on the screen until you've used each one, and on the pause page. F11 switches between a window and the whole screen, and `--windowed` starts in a window. It needs a graphics card with Vulkan (Metal on a Mac, DirectX 12 or Vulkan on Windows).
 
 ## Builds
 

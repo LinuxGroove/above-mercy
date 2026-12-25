@@ -75,7 +75,7 @@ pub fn plugin(app: &mut App) {
         let flow = |name: &str, own: &'static str| {
             let dir = std::env::var_os("ABOVE_MERCY_SHADERS").map(std::path::PathBuf::from);
             let read = |n: &str, built: &str| dir.as_ref().and_then(|d| std::fs::read_to_string(d.join(n)).ok()).unwrap_or_else(|| built.to_string());
-            shader(&format!("flow+{name}"), Box::leak(format!("{}\n{}", read("flow.wesl", FLOW), read(name, own)).into_boxed_str()))
+            shader(&format!("flow+{name}"), Box::leak(format!("{}\n{}\n{}", read("flow.wesl", FLOW), read("flood.wesl", crate::breach::FLOOD), read(name, own)).into_boxed_str()))
         };
         let (m, s) = (flow("mist.wesl", include_str!("shaders/mist.wesl")), flow("spray.wesl", include_str!("shaders/spray.wesl")));
         let mut shaders = app.world_mut().resource_mut::<Assets<Shader>>();
@@ -119,7 +119,7 @@ pub fn mist() -> Image {
     storage(GRID, TextureFormat::Rgba16Float)
 }
 
-fn gather(wall: Res<Wall>, spray: Res<Spray>, time: Res<Time>, env: Res<Env>, mut jets: ResMut<Jets>, mut begun: Local<bool>, mut fell: Local<bool>) {
+fn gather(cam: Query<&GlobalTransform, With<Camera3d>>, wall: Res<Wall>, spray: Res<Spray>, time: Res<Time>, env: Res<Env>, mut jets: ResMut<Jets>, mut begun: Local<bool>, mut fell: Local<bool>) {
     let mut order: Vec<_> = wall.leaks.iter().filter(|l| l.power > 0.02).collect();
     order.sort_by(|a, b| b.power.total_cmp(&a.power));
     order.truncate(LEAKS);
@@ -148,7 +148,14 @@ fn gather(wall: Res<Wall>, spray: Res<Spray>, time: Res<Time>, env: Res<Env>, mu
         })
         .collect();
     if through {
-        for (kind, share) in [(1.0, 0.42), (2.0, 0.14), (3.0, 0.32)] {
+        // most of it where it's being watched: at the dam, or down in the valley
+        let at = cam.single().map_or(0.0, |t| t.translation().x);
+        let down = if env.broke.x < 7.0 { 0.0 } else { ((at - 350.0) / 300.0).clamp(0.0, 1.0) };
+        for (kind, near, far) in [(1.0, 0.42, 0.10), (2.0, 0.14, 0.03), (3.0, 0.32, 0.07), (4.0, 0.0, 0.50), (5.0, 0.0, 0.22)] {
+            let share = near + (far - near) * down;
+            if share <= 0.0 {
+                continue;
+            }
             let quads = (spray.quads as f32 * 1000.0 * share).min(QUADS as f32);
             // power 0 for the mist, which knows about the gap by itself
             jets.jets.push(Jet { at: Vec4::ZERO, out: Vec4::new(1.0, 0.0, 0.0, 1.0), more: Vec4::new(1e6, kind * 77.0, quads, kind), mouths: default() });

@@ -87,8 +87,9 @@ fn march(@builtin(global_invocation_id) id: vec3<u32>) {
             let hd = air.haze.x * exp(-max(p.y, 0.0) * air.haze.y) * wisps;
             var m = 0.0;
             var od = 0.0;
-            if a < 900.0 {
-                let c0 = mist_at(p);
+            if a < 900.0 || (env.broke.x > 7.0 && a < 1600.0) {
+                var c0 = mist_at(p);
+                if env.broke.x > 7.0 { c0 += flood_mist(p, env.sun.xyz); }
                 m = c0.r;
                 od = c0.g * air.haze.z;
                 if m > 1e-5 {

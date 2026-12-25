@@ -1,9 +1,14 @@
 #!/bin/sh
 # Works the canyon's light out again from the shapes in $1 (rock.pkl,
-# scene.pkl and env.exr) and writes everything the game reads.
+# scene.pkl and env.exr) and writes everything the game reads, then builds
+# Mercy and lights that.
 set -e
 cd "$(dirname "$0")"
 out=../../assets/bake/
 python light.py "$1" "$out" "${2:-40}"
 python write.py "$1" "$out"
 python maps.py "$1" "$out"
+python town.py "$1/town.pkl"
+python trees.py "$1/trees.pkl" "$out"
+python town_light.py "$1" "$out" "${2:-40}"
+python solid.py "$1" "$out"

@@ -53,6 +53,24 @@ fn lake_through(kind: f32, s: ptr<function, u32>, a: f32) -> Start {
     o.thick = 0.0;
     let left = env.broke.x - a;
     if left < 0.0 { return o; }
+    if kind > 3.5 {
+        // off the front going down the valley: torn from its crest, and driven
+        // out from its foot
+        if left < 7.0 { return o; }
+        let foot = kind > 4.5;
+        var z = mix(-250.0, 250.0, rnd(s));
+        if rnd(s) < 0.6 { z = -96.0 + gauss(s) * 42.0; }
+        let up = select(6.0 + 62.0 * rnd(s) * rnd(s), 5.0 * rnd(s), foot);
+        let r = ridden(left, z, up);
+        let cl = saturate((noise3(vec3(z / 8.0, left * 1.1, up / 9.0)) * 0.7 + noise3(vec3(z / 2.9, left * 2.6, up / 3.0)) * 0.3 - 0.34) * 2.6);
+        let hard = rnd(s);
+        o.p = r.p + r.n * 3.0;
+        o.v = vec3(front_speed(left) + gauss(s) * 2.5 + 5.0 * cl * hard, 2.0 + abs(gauss(s)) * 4.0 + cl * 17.0 * hard, gauss(s) * 3.0);
+        if foot { o.v = vec3(front_speed(left) + 2.0 + 13.0 * cl * hard, 1.0 + 9.0 * rnd(s) * cl, gauss(s) * 5.0); }
+        o.thick = cl;
+        o.here = true;
+        return o;
+    }
     if kind > 2.5 {
         let x = 60.0 - 38.0 * log(max(rnd(s) * rnd(s), 1e-4)) * 0.9;
         let z = 5.0 * env.broke.y + gauss(s) * 30.0;
@@ -158,7 +176,7 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
         p += w.xyz * (0.3 + rnd(&d) * 0.3 - w.w);
         v = mix(v, vec3(0.0, -9.0, 0.0), 0.5);
     }
-    if p.y < -8.5 {
+    if p.y < -8.5 || (l.more.w > 3.5 && p.y < low(p.x)) {
         o.clip = vec4(0.0, 0.0, -1.0, 1.0);
         return o;
     }
@@ -185,12 +203,19 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
             much = 0.85 * smoothstep(0.0, 0.6, a) * mix(0.06, 1.0, smoothstep(0.30, 0.72, bulk));
         }
     }
-    if l.more.w > 2.5 {
+    if l.more.w > 2.5 && l.more.w < 3.5 {
         // what's thrown up comes apart into drops and drifts
         wide *= 0.7 + 0.25 * a;
         much *= 0.6 * exp(-a * 0.35);
         if !hangs { layer = 10.0 + floor(rnd(&d) * 5.99); }
         v *= 0.45;
+    }
+    if l.more.w > 3.5 && !hangs {
+        // off the front it's finer, and torn into drops sooner
+        wide *= 0.62;
+        much *= 0.8 * exp(-a * 0.28);
+        if a > 0.7 + rnd(&d) { layer = 10.0 + floor(rnd(&d) * 5.99); }
+        v *= 0.5;
     }
     if !hangs && !lake { much *= mix(1.0, 0.5, smoothstep(1.5, 5.5, a)); }
     if !hangs && !lake { much *= mix(1.0, smoothstep(-0.32, 0.30, rope), 0.35 + 0.6 * tear); }
@@ -223,7 +248,7 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
     let g = (at - env.grid.xyz) / env.grid.w / env.cells.xyz;
     let vis = textureSampleLevel(sun_map, smp, g, 0.0).r;
     let amb = textureSampleLevel(light_map, smp, g, 0.0).rgb;
-    var od = textureSampleLevel(mist, smp, (p - vec3(-20.0, -12.0, -210.0)) / vec3(440.0, 250.0, 420.0), 0.0).g;
+    var od = textureSampleLevel(mist, smp, (p - vec3(-20.0, -12.0, -210.0)) / vec3(440.0, 250.0, 420.0), 0.0).g * step(p.x, 420.0);
     let fall = sqrt(2.0 * max(l.at.y - p.y, 0.0) / 9.8);
     let mid = l.at.xz + l.out.xz * l.out.w * fall * 0.93;
     let body = 0.7 + 0.07 * (l.at.y - p.y);

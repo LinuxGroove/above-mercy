@@ -5,6 +5,7 @@
 use bevy::prelude::*;
 use bevy::window::{AppLifecycle, CursorGrabMode, CursorOptions, PrimaryWindow, WindowFocused, WindowMode};
 
+use crate::hints;
 use crate::hud::Fonts;
 
 #[derive(Resource, Default)]
@@ -21,17 +22,23 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Paused>().add_systems(Startup, build).add_systems(PreUpdate, press.after(bevy::input::InputSystems)).add_systems(Update, hold);
 }
 
-fn build(mut commands: Commands, fonts: Res<Fonts>) {
+fn build(mut commands: Commands, fonts: Res<Fonts>, touch: Option<Res<ByTouch>>) {
     let says = |s: &str, font: &Handle<Font>, size: f32| (Text::new(s), TextFont { font: font.clone().into(), font_size: FontSize::Vh(size), ..default() }, TextColor(Color::srgb(0.97, 0.95, 0.91)));
-    let how = if cfg!(target_os = "android") { "Tap the menu button to keep flying" } else { "Escape or Start to keep flying. Q or View to quit." };
-    commands.spawn((
+    let mut page = commands.spawn((
         Page,
         Visibility::Hidden,
         GlobalZIndex(5),
         Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, justify_content: JustifyContent::Center, row_gap: vh(1), ..default() },
         BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)),
-        children![says("Paused", &fonts.bold, 8.0), says(how, &fonts.plain, 3.0)],
     ));
+    page.with_children(|p| {
+        p.spawn(says("Paused", &fonts.bold, 8.0));
+        if touch.is_some() {
+            p.spawn(says("Tap the menu button to keep flying", &fonts.plain, 3.0));
+        } else {
+            hints::list(p, &fonts);
+        }
+    });
 }
 
 #[allow(clippy::too_many_arguments)]

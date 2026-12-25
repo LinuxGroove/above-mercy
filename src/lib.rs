@@ -4,14 +4,17 @@ mod air;
 mod breach;
 mod cracks;
 mod film;
+mod hints;
 mod hud;
 mod load;
 mod look;
 mod pause;
 mod pilot;
 mod smooth;
+mod solid;
 mod surfaces;
 mod touch;
+mod town;
 mod water;
 
 use bevy::app::ScheduleRunnerPlugin;
@@ -159,7 +162,7 @@ pub fn run() {
         })
         .insert_resource(asked)
         .add_plugins(plugins)
-        .add_plugins((look::plugin, surfaces::plugin, breach::plugin, air::plugin, water::plugin, pilot::plugin, smooth::plugin))
+        .add_plugins((look::plugin, surfaces::plugin, breach::plugin, air::plugin, water::plugin, pilot::plugin, smooth::plugin, town::plugin))
         .add_systems(Startup, camera)
         .add_systems(Update, shot.run_if(|a: Res<Asked>, f: Option<Res<film::Film>>| a.shot.is_some() && f.is_none()))
         .add_systems(Update, film::roll.run_if(resource_exists::<film::Film>));
@@ -174,6 +177,12 @@ pub fn run() {
     }
     if hud {
         app.add_plugins((hud::plugin, pause::plugin));
+        // --paused, to take a picture of that page
+        app.insert_resource(pause::Paused(args.iter().any(|a| a == "--paused")));
+        // a film's pilot knows how
+        if opt("film").is_none() {
+            app.add_plugins(hints::plugin);
+        }
     }
     // sticks and buttons on the screen: --touch tries them with a mouse
     if PHONE || args.iter().any(|a| a == "--touch") {

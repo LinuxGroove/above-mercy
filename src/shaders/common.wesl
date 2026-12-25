@@ -189,7 +189,7 @@ fn brim(w: f32, t: f32) -> vec2<f32> {
 // inside the wall the light maps only know the dark, so they're asked just
 // outside it
 fn outside(e: Env, p: vec3<f32>) -> vec3<f32> {
-    if e.broke.x < 0.0 { return p; }
+    if e.broke.x < 0.0 || p.x > 200.0 { return p; }
     let c = vec2(260.0 - p.x, -p.z);
     let r = length(c);
     let want = 260.0 - deep(p.y) - 7.0;
