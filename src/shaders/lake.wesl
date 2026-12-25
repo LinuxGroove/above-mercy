@@ -32,7 +32,7 @@ fn waves(p: vec2<f32>, t: f32, px: f32, calm: f32) -> vec3<f32> {
     var g = vec2(0.0);
     var lost = 0.0;
     var f = 0.028;
-    var a = 0.045;
+    var a = 0.017;
     let wind = normalize(vec2(0.8, 0.35));
     for (var i = 0; i < 9; i++) {
         let r = f32(i) * 1.9;
@@ -46,7 +46,7 @@ fn waves(p: vec2<f32>, t: f32, px: f32, calm: f32) -> vec3<f32> {
         g += d * keep;
         lost += a * a * 0.16 * (1.0 - keep);
         f *= 1.93;
-        a *= 0.92;
+        a *= 1.13;
     }
     return vec3(g * calm, lost * calm * calm);
 }

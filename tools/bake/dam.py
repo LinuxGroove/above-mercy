@@ -1,4 +1,3 @@
-# The downstream face: colour, height, roughness at ~6 cm, and the crack network the jets come from
 """The dam's downstream face before anything goes wrong: colour, slope and
 roughness at 6 cm, and how easily each part of it cracks."""
 import numpy as np,sys

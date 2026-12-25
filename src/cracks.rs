@@ -41,11 +41,10 @@ pub fn on_face(p: bevy::math::Vec3) -> (Vec2, f32) {
     let phi = (-p.z).atan2(260.0 - p.x);
     let mut z = p.y;
     let r = (260.0 - p.x).hypot(p.z);
-    // the face leans, so its nearest spot is a little higher than level
-    for _ in 0..6 {
+    // the face leans, so its nearest spot isn't level with the place
+    for _ in 0..8 {
         let slope = thick(z - 0.5) - thick(z + 0.5);
-        let out = 260.0 - thick(z) - r;
-        z = p.y + (out * slope / (1.0 + slope * slope)).min(40.0) * 0.8 + (z - p.y) * 0.2;
+        z += ((p.y - z) + (r - 260.0 + thick(z)) * slope) / (1.0 + slope * slope);
     }
     let (q, n) = face(Vec2::new(phi * 215.0, z));
     (Vec2::new(phi * 215.0, z), (p - q).dot(n))
@@ -516,5 +515,64 @@ impl Wall {
             data.extend_from_slice(bytemuck::cast_slice(&self.map[y * MAP.0 + x0..y * MAP.0 + x1]));
         }
         self.patches.push(Patch { x: x0 as u32, y: y0 as u32, w: (x1 - x0) as u32, h: (y1 - y0) as u32, data });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(wall: &mut Wall, seconds: f32) {
+        let end = wall.time + seconds;
+        while wall.time < end && !wall.over() {
+            wall.step(1.0 / 30.0);
+        }
+    }
+
+    #[test]
+    fn the_same_seed_breaks_the_same_way() {
+        let (mut a, mut b) = (Wall::new(7), Wall::new(7));
+        run(&mut a, 60.0);
+        run(&mut b, 60.0);
+        assert_eq!(a.cracks.len(), b.cracks.len());
+        assert_eq!(a.strength, b.strength);
+        assert!(a.cracks.iter().zip(&b.cracks).all(|(x, y)| x.path == y.path && x.reach == y.reach));
+    }
+
+    #[test]
+    fn it_gives_way_with_nobody_there_but_not_at_once() {
+        let mut w = Wall::new(3);
+        run(&mut w, 150.0);
+        assert!(w.strength > 60.0, "{} left after two and a half minutes", w.strength);
+        run(&mut w, 450.0);
+        assert!(w.over(), "{} left after ten minutes", w.strength);
+    }
+
+    #[test]
+    fn grout_stops_a_leak_and_saves_the_dam() {
+        let mut w = Wall::new(3);
+        run(&mut w, 120.0);
+        assert!(!w.leaks.is_empty());
+        // seal everything, twice a second, as no player could
+        let end = w.time + 40.0;
+        let before = w.strength;
+        while w.time < end {
+            let spots: Vec<Vec2> = w.cracks.iter().flat_map(|c| c.path.iter().step_by(3).copied()).collect();
+            for s in spots {
+                w.pack(s, 1.5, 1.0);
+            }
+            run(&mut w, 1.0);
+        }
+        assert!(w.leaks.iter().all(|l| l.power < 0.1), "{:?}", w.leaks.iter().map(|l| l.power).collect::<Vec<_>>());
+        assert!(before - w.strength < 2.0, "lost {}", before - w.strength);
+    }
+
+    #[test]
+    fn a_spot_on_the_face_is_found_again() {
+        for p in [Vec2::new(-120.0, 190.0), Vec2::new(0.0, 100.0), Vec2::new(60.0, 30.0)] {
+            let (at, n) = face(p);
+            let (q, off) = on_face(at + n * 5.0);
+            assert!(q.distance(p) < 1.5 && (off - 5.0).abs() < 0.5, "{p} came back as {q}, {off} m out");
+        }
     }
 }
