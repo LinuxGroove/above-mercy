@@ -1,0 +1,345 @@
+// Mercy: brick, boards, glass, the wet street and its lawns. Light from the
+// sky and the canyon is worked out at every corner beforehand; the sun's
+// shadow is one sharp picture drawn from the sun's side.
+import bevy_pbr::render::mesh_view_bindings::view;
+
+@group(3) @binding(0) var<uniform> env: Env;
+@group(3) @binding(1) var scan_color: texture_2d_array<f32>;
+@group(3) @binding(2) var scan_sampler: sampler;
+@group(3) @binding(3) var scan_shape: texture_2d_array<f32>;
+@group(3) @binding(4) var sky: texture_2d<f32>;
+@group(3) @binding(5) var sky_sampler: sampler;
+@group(3) @binding(6) var street: texture_2d<f32>;
+@group(3) @binding(7) var street_sampler: sampler;
+@group(3) @binding(8) var shadow: texture_depth_2d;
+@group(3) @binding(9) var shadow_sampler: sampler_comparison;
+@group(3) @binding(10) var<uniform> from_sun: FromSun;
+// each piece of town: its lowest corner and what sort it is, its highest
+@group(3) @binding(11) var pieces: texture_2d<f32>;
+
+struct In {
+    @location(0) position: vec3<f32>,
+    // which piece of town it goes with is in the last
+    @location(1) normal: vec4<f32>,
+    @location(2) color: vec4<f32>,
+    @location(3) light: vec4<f32>,
+    @location(4) bent: vec4<f32>,
+    @location(5) make: vec4<f32>,
+};
+struct Out {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) p: vec3<f32>,
+    @location(1) n: vec3<f32>,
+    @location(2) color: vec4<f32>,
+    @location(3) light: vec4<f32>,
+    @location(4) bent: vec3<f32>,
+    @location(5) @interpolate(flat) make: vec4<f32>,
+    // where it is now, once the water has it, and how far gone it is
+    @location(6) at: vec4<f32>,
+};
+
+fn gauss(s: ptr<function, u32>) -> f32 {
+    return (rnd(s) + rnd(s) + rnd(s) + rnd(s) - 2.0) * 1.7;
+}
+// boards, bricks and bits of roof thrown off the front, each again and again
+fn thrown(p: vec3<f32>, n: vec3<f32>, id: u32) -> Taken {
+    var s0 = pcg(id * 7919u);
+    let life = 2.6 + 2.6 * rnd(&s0);
+    let phase = env.broke.x / life + rnd(&s0);
+    let a = fract(phase) * life;
+    var s = pcg(id * 104729u + u32(i32(floor(phase)) + 64) * 65537u);
+    let born = env.broke.x - a;
+    let front = front_x(born);
+    if front < 868.0 + 90.0 * rnd(&s) || front > 1560.0 { return Taken(LOST, n, 1.0); }
+    var z = -96.0 + gauss(&s) * 26.0;
+    if rnd(&s) < 0.45 { z = mix(-236.0, -40.0, rnd(&s)); }
+    if rnd(&s) < 0.12 { z = mix(52.0, 236.0, rnd(&s)); }
+    let r = ridden(born, z, rnd(&s) * 36.0);
+    let hard = rnd(&s);
+    let v = vec3(24.5 + gauss(&s) * 3.0 + hard * hard * 7.0, 3.0 + 15.0 * hard * rnd(&s) + 5.0 * rnd(&s), gauss(&s) * 3.5);
+    let axis = normalize(vec3(gauss(&s), gauss(&s), gauss(&s)) + 1e-3);
+    let turn = 6.0 * rnd(&s) + a * mix(1.0, 7.0, rnd(&s));
+    var q = r.p + r.n * 1.5 + v * a - vec3(0.0, 4.9 * a * a, 0.0);
+    q.y = max(q.y, low(q.x) + 0.1);
+    return Taken(q + turned(p, axis, turn), turned(n, axis, turn), 1.0);
+}
+
+@vertex
+fn vertex(v: In) -> Out {
+    var o: Out;
+    o.p = v.position;
+    var to = Taken(v.position, v.normal.xyz, 0.0);
+    if env.broke.x > 20.0 {
+        let id = u32(max(v.normal.w, 0.0) * 32767.0 + 0.5);
+        if id >= 4000u {
+            to = thrown(v.position, v.normal.xyz, id);
+            o.p = v.position + f32(id) * 3.7;
+        } else {
+            let lo = textureLoad(pieces, vec2(i32(id), 0), 0);
+            let hi = textureLoad(pieces, vec2(i32(id), 1), 0);
+            let sort = i32(lo.w + 0.5);
+            if sort == 3 || sort == 4 {
+                to = carried(v.position, v.normal.xyz, (lo.xyz + hi.xyz) * 0.5, id, select(1.4, 1.0, sort == 3));
+            } else if sort != 0 {
+                to = wrecked(v.position, v.normal.xyz, lo.xyz, hi.xyz, id, f32(sort == 2));
+            }
+        }
+    }
+    o.at = vec4(to.p, to.gone);
+    o.clip = view.clip_from_world * vec4(to.p, 1.0);
+    o.n = to.n;
+    o.color = v.color;
+    o.light = v.light;
+    o.bent = v.bent.xyz;
+    o.make = v.make;
+    return o;
+}
+
+const YM = -96.0;
+
+// what's across the street, along a way out of it
+fn across(p: vec3<f32>, r: vec3<f32>, back: vec3<f32>) -> vec3<f32> {
+    if abs(r.z) < 1e-3 || abs(p.z - YM) > 11.0 { return back; }
+    let side = sign(r.z);
+    let t = (YM + side * 10.6 - p.z) / r.z;
+    let q = p + r * max(t, 0.0);
+    let uv = vec2((q.x - 880.0) / 512.0, (q.y + 6.0) / 26.0);
+    if uv.y < 0.0 || uv.y > 1.0 || uv.x < 0.0 || uv.x > 1.0 { return back; }
+    let c = textureSampleLevel(street, street_sampler, vec2(uv.x, clamp(uv.y, 0.004, 0.996) * 0.5 + select(0.0, 0.5, side > 0.0)), 0.0);
+    return mix(back, c.rgb * c.rgb * 8.0, smoothstep(0.4, 0.6, c.a));
+}
+fn scan(uv: vec2<f32>, layer: i32) -> vec3<f32> {
+    let c = textureSample(scan_color, scan_sampler, uv, layer).rgb;
+    return c * c * 2.0;
+}
+fn lean(uv: vec2<f32>, layer: i32) -> vec4<f32> {
+    let s = textureSample(scan_shape, scan_sampler, uv, layer);
+    return vec4(s.xy * 2.0 - 1.0, s.zw);
+}
+fn fbm(p: vec3<f32>) -> f32 {
+    return noise3(p) * 0.5 + noise3(p * 2.1 + 7.0) * 0.27 + noise3(p * 4.3 + 19.0) * 0.15 + noise3(p * 8.9 + 3.0) * 0.08;
+}
+fn cracks(p: vec2<f32>) -> f32 {
+    let g = floor(p);
+    var d1 = 9.0;
+    var d2 = 9.0;
+    for (var i = -1; i <= 1; i++) {
+        for (var j = -1; j <= 1; j++) {
+            let c = g + vec2(f32(i), f32(j));
+            let q = c + 0.5 + hash2(c) * 0.45 - p;
+            let d = length(q);
+            if d < d1 { d2 = d1; d1 = d; } else if d < d2 { d2 = d; }
+        }
+    }
+    return d2 - d1;
+}
+
+@fragment
+fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    // its own place, which is where its pattern and its light come from
+    let p = i.p;
+    let gone = i.at.w;
+    if gone > 0.05 && gone < 0.999 {
+        // walls and roofs come apart along ragged lines
+        let q = p / 1.7;
+        let k = noise3(q) * 0.62 + noise3(q * 2.7 + 9.0) * 0.38;
+        if k < gone * 0.70 { discard; }
+    }
+    let eye = view.world_position.xyz;
+    let v = normalize(eye - i.at.xyz);
+    var ng = normalize(i.n);
+    let base = i.color.rgb * i.color.rgb;
+    let kind = i32(i.make.x * 255.0 + 0.5);
+    let dice = i.make.w;
+    let dx = dpdx(p);
+    let dy = dpdy(p);
+    let px = max(length(dx), length(dy));
+    var s: Surface;
+    s.p = i.at.xyz;
+    s.metal = i.make.y;
+    s.rough = i.color.a;
+    s.hollow = 1.0;
+    // along the wall and up it
+    let along = select(p.x, p.z, abs(ng.x) > 0.6);
+    let side = select(vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), abs(ng.x) > 0.6);
+    let up = vec3(0.0, 1.0, 0.0);
+    var n = ng;
+    var c = base;
+    var glow = base * i.make.z * 16.0;
+    // rain and soot run down what stands
+    let worn = fbm(p * vec3(0.55, 0.55, 0.55) + dice * 9.0);
+    let runs = fbm(vec3(p.x * 1.3, p.y * 0.11, p.z * 1.3) + 40.0);
+    let grime = smoothstep(0.50, 0.80, runs);
+    if kind == 1 || kind == 2 {
+        let row = p.y / 0.073;
+        let r = floor(row);
+        let q = vec2(along / 0.215 + fract(r * 0.5), row);
+        let b = floor(q);
+        let f = q - b;
+        let to = min(f, 1.0 - f) * vec2(0.215, 0.073);
+        let e = max(px * 0.7, 0.0012);
+        let see = 1.0 - smoothstep(0.03, 0.09, px);
+        let joint = (1.0 - smoothstep(0.004, 0.0045 + e, min(to.x, to.y))) * see;
+        let h = hash2(b + 3.0);
+        let brick = select(base, vec3(0.25, 0.085, 0.05), kind == 2);
+        c = brick * (1.0 + (h.x * 0.30 + h.y * 0.12) * (1.0 - smoothstep(0.05, 0.25, px)));
+        c = mix(c, vec3(0.40, 0.37, 0.33), joint * 0.85 + (1.0 - see) * 0.10);
+        let g = scan(vec2(along, p.y) / 0.9, 5);
+        c *= mix(vec3(1.0), g, 0.6);
+        let l = lean(vec2(along, p.y) / 0.9, 5);
+        n = normalize(ng + (side * l.x + up * l.y) * 0.35 * see);
+        // each brick's edges round off into the mortar
+        let edge = select(vec2(0.0, sign(f.y - 0.5)), vec2(sign(f.x - 0.5), 0.0), to.x < to.y);
+        n = normalize(n + (side * edge.x + up * edge.y) * 0.55 * see * (1.0 - smoothstep(0.004, 0.011, min(to.x, to.y))) * (1.0 - joint));
+        s.hollow = 1.0 - 0.45 * joint;
+        if kind == 2 {
+            let off = fbm(vec3(along, p.y, p.x + p.z) * 1.6 + 11.0) + 0.10 * noise3(p * 23.0);
+            let there = smoothstep(0.40, 0.43 + px, off);
+            c = mix(c, base * mix(vec3(1.0), g, 0.25) * (1.0 - 0.15 * joint), there * 0.93);
+        }
+        c *= 0.72 + 0.56 * worn;
+        c = mix(c, vec3(0.055, 0.05, 0.045), grime * 0.5);
+    } else if kind == 3 {
+        let uv = select(vec2(along, p.y), p.xz, abs(ng.y) > 0.7) / 1.7;
+        c *= mix(vec3(1.0), scan(uv, 5), 0.65) * (0.75 + 0.5 * worn);
+        let l = lean(uv, 5);
+        n = normalize(ng + (side * l.x + select(up, vec3(0.0, 0.0, 1.0), abs(ng.y) > 0.7) * l.y) * 0.3);
+        c = mix(c, vec3(0.08, 0.07, 0.06), grime * 0.45);
+    } else if kind == 4 {
+        let q = p.y / 0.16;
+        let f = fract(q);
+        let b = floor(q);
+        let see = 1.0 - smoothstep(0.04, 0.12, px);
+        let lap = (1.0 - smoothstep(0.03, 0.09 + px * 4.0, f)) * see;
+        c *= 1.0 + 0.10 * hash2(vec2(b, floor(along / 3.7 + b * 0.37))).x;
+        let grain = noise2(vec2(along * 2.2, p.y * 60.0)).x * (1.0 - smoothstep(0.004, 0.02, px));
+        c *= 1.0 + 0.10 * grain;
+        let bare = smoothstep(0.60, 0.66, fbm(vec3(along * 1.4, p.y * 6.0, dice * 40.0 + p.x * 0.1)));
+        c = mix(c, vec3(0.24, 0.20, 0.16), bare * 0.7);
+        c = mix(c, vec3(0.08, 0.07, 0.06), grime * 0.35) * (0.8 + 0.4 * worn);
+        c *= 1.0 - 0.75 * lap;
+        n = normalize(ng + up * (0.10 * see) - up * lap * 0.5);
+        s.hollow = 1.0 - 0.5 * lap;
+    } else if kind == 5 {
+        let s_ = p.y / max(sqrt(1.0 - ng.y * ng.y), 0.2);
+        let a_ = dot(p, normalize(cross(up, ng) + vec3(1e-4)));
+        let r = floor(s_ / 0.15);
+        let q = vec2(a_ / 0.32 + hash2(vec2(r, 4.0)).x, s_ / 0.15);
+        let f = fract(q);
+        let see = 1.0 - smoothstep(0.06, 0.18, px);
+        c *= 1.0 + 0.55 * hash2(floor(q)).x * see + 0.35 * (worn - 0.5);
+        let low = (1.0 - smoothstep(0.0, 0.10 + px * 5.0, f.y)) * see;
+        let gap = (1.0 - smoothstep(0.0, 0.03 + px * 3.0, min(f.x, 1.0 - f.x))) * see;
+        c *= 1.0 - 0.7 * max(low, gap);
+        c = mix(c, vec3(0.045, 0.055, 0.02), smoothstep(0.6, 0.75, fbm(p * 0.9 + 60.0)) * 0.5);
+        n = normalize(ng + up * 0.12 * see);
+        s.hollow = 1.0 - 0.5 * max(low, gap);
+    } else if kind == 6 || kind == 8 {
+        // a room behind the pane, seen a little way in
+        let lit = select(dice > 0.80, dice > 0.45, kind == 8);
+        let into = -v / max(abs(dot(v, ng)), 0.18);
+        let back = p + into * select(0.9, 2.2, kind == 8);
+        let ba = select(back.x, back.z, abs(ng.x) > 0.6);
+        let things = fbm(vec3(ba * 1.3, back.y * 1.1, dice * 77.0));
+        let shelf = smoothstep(0.42, 0.5, fract(back.y / 0.52 + 0.1)) * step(0.5, noise3(vec3(ba * 5.0, floor(back.y / 0.52), dice * 9.0)));
+        // blinds and drapes just behind the glass
+        let drape = select(smoothstep(0.35, 0.5, abs(fract(along * 0.5 + dice) - 0.5)) * 0.8, 0.0, kind == 8);
+        let fold = 0.75 + 0.25 * sin(along * 46.0);
+        if lit {
+            let warm = select(vec3(1.0, 0.62, 0.30) * 2.0, vec3(1.0, 0.60, 0.27) * 3.2, kind == 8);
+            glow = warm * mix((0.25 + 0.9 * things) * mix(1.0, 0.35, shelf), 0.9 * fold, drape);
+        } else {
+            c = mix(c * (0.5 + things), vec3(0.30, 0.27, 0.22) * fold, drape * 0.55);
+        }
+        n = normalize(ng + (side * noise2(vec2(along, p.y) * 0.8).x + up * noise2(vec2(along, p.y) * 0.8 + 7.0).x) * 0.02);
+        s.rough = 0.05;
+    } else if kind == 9 {
+        let uv = p.xz;
+        let y = abs(p.z - YM);
+        let wear = fbm(vec3(uv.x * 0.25, 3.0, uv.y * 0.25));
+        let g = scan(uv / 0.8, 5);
+        c = mix(vec3(0.030, 0.030, 0.031), vec3(0.078, 0.076, 0.072), smoothstep(0.3, 0.7, wear)) * mix(vec3(1.0), g, 0.85);
+        let bend = vec2(fbm(vec3(uv * 1.5, 1.0)), fbm(vec3(uv * 1.5, 9.0))) * 0.9;
+        let cr = cracks((uv + bend) * 0.28);
+        c *= mix(0.22, 1.0, smoothstep(0.004, 0.012 + px * 0.4, cr));
+        let e = max(px * 0.6, 0.006);
+        let line = smoothstep(0.08 - e, 0.08 + e, y) * (1.0 - smoothstep(0.20 - e, 0.20 + e, y));
+        let paint = line * smoothstep(0.34, 0.50, fbm(vec3(uv * 5.0, 5.0)));
+        c = mix(c, vec3(0.60, 0.40, 0.05), paint * 0.85);
+        let wet = smoothstep(0.53, 0.60, fbm(vec3(uv.x * 0.16, 7.0, uv.y * 0.22)) + 0.10 * (fbm(vec3(uv * 1.7, 3.0)) - 0.5) + (0.5 - g.x) * 0.04 + 0.03 * smoothstep(3.0, 6.0, y));
+        c *= mix(1.0, 0.35, wet);
+        let l = lean(uv / 0.8, 5);
+        n = normalize(ng + vec3(l.x, 0.0, -l.y) * 0.45 * (1.0 - wet * 0.985));
+        s.rough = mix(0.72, 0.045, wet);
+    } else if kind == 10 {
+        let uv = p.xz;
+        let a = scan(uv / 5.0, 3);
+        let b = scan(uv / 17.0, 4);
+        let tall = fbm(vec3(uv * 0.5, 2.0));
+        let blade = fbm(vec3(uv * 9.0, 2.0));
+        c = mix(vec3(0.045, 0.060, 0.016), vec3(0.150, 0.135, 0.055), smoothstep(0.35, 0.65, tall)) * mix(0.5, 1.5, blade);
+        c = mix(c, vec3(0.19, 0.145, 0.095) * a, smoothstep(0.56, 0.70, tall + 0.2 * (0.5 - blade)));
+        c *= mix(vec3(1.0), b, 0.5);
+        let l = lean(uv / 5.0, 3);
+        let f = noise2(uv * 7.0);
+        n = normalize(ng + vec3(l.x, 0.0, -l.y) * 0.7 - vec3(f.y, 0.0, f.z) * 0.10 * (1.0 - smoothstep(0.03, 0.15, px)));
+        s.hollow = mix(0.55, 1.0, blade);
+    } else if kind == 11 {
+        let uv = p.xz;
+        c *= mix(vec3(1.0), scan(uv / 1.9, 5), 0.75) * (0.75 + 0.5 * worn);
+        let e = max(px, 0.004);
+        // poured in squares
+        let to = min(abs(fract(p.x / 1.5) - 0.5), abs(fract((p.z - YM - 6.2) / 1.467) - 0.5));
+        let joint = smoothstep(0.5 - (0.006 + e) / 1.5, 0.5 - 0.002, max(abs(fract(p.x / 1.5) - 0.5), abs(fract((p.z - YM - 6.2) / 1.467) - 0.5)));
+        c *= 1.0 - 0.55 * joint * step(0.8, ng.y) * saturate(0.02 / e);
+        let l = lean(uv / 1.9, 5);
+        n = normalize(ng + vec3(l.x, 0.0, -l.y) * 0.3);
+        let damp = smoothstep(0.52, 0.62, fbm(vec3(uv * 0.5, 31.0)));
+        c *= mix(1.0, 0.55, damp);
+        s.rough = mix(0.85, 0.35, damp);
+    } else if s.rough > 0.25 && s.rough < 0.4 && s.metal < 0.5 {
+        // car paint, with road dust low down
+        let d = fbm(p * 1.4 + dice * 30.0);
+        c = mix(c, vec3(0.20, 0.16, 0.11), smoothstep(0.45, 0.8, d) * 0.35);
+    } else if s.rough < 0.25 && max(c.r, c.b) < 0.03 {
+        // tyres
+        s.rough = 0.75;
+        c = vec3(0.022) * (0.8 + 0.6 * worn);
+    } else if kind == 0 && s.rough > 0.45 && max(c.r, c.b) < 0.025 && ng.y > 0.8 {
+        // tar and gravel on the roofs
+        let g = scan(p.xz / 1.3, 3);
+        c = mix(vec3(0.045), vec3(0.085, 0.082, 0.076), smoothstep(0.4, 0.6, worn)) * g;
+        let l = lean(p.xz / 1.3, 3);
+        n = normalize(ng + vec3(l.x, 0.0, -l.y) * 0.6);
+        s.rough = mix(0.9, 0.15, smoothstep(0.58, 0.64, fbm(p * vec3(0.22, 0.0, 0.22) + 5.0)));
+    } else if i.make.z < 0.01 {
+        c *= 0.82 + 0.36 * worn;
+    }
+    if dot(ng, v) < 0.0 && kind == 0 {
+        // cloth and signs are seen from both sides
+        ng = -ng;
+        n = -n;
+    }
+    s.ng = ng;
+    s.n = n;
+    s.albedo = c;
+    s.sun = select(sunlit(p, ng, px), 0.75, gone > 0.999);
+    let l = i.light.rgb;
+    s.ambient = mix(l * l * 32.0, vec3(1.7, 1.75, 2.0) * (0.75 + 0.35 * ng.y), gone * 0.7);
+    s.ao = i.light.a;
+    s.bent = normalize(i.bent + vec3(1e-4));
+    var o = shade(env, sky, sky_sampler, s, eye);
+    if s.rough < 0.3 && (kind == 9 || kind == 6 || kind == 7 || kind == 8 || kind == 0) {
+        // smooth things give back what's across the street, not only the sky
+        let r = reflect(-v, n);
+        let open = saturate(s.ao * 1.6 * saturate(0.35 + dot(r, s.bent)));
+        let had = mix(s.ambient / PI * 0.35, sky_at(sky, sky_sampler, r, s.rough * 8.0), open);
+        let clear = sky_at(sky, sky_sampler, r, s.rough * 8.0);
+        // what's lower than the street's own rim is wet road
+        let road = s.ambient / PI * 0.10;
+        let now = across(p, r, mix(road, mix(had, clear, 0.7), smoothstep(-0.03, 0.03, r.y)));
+        o += env_brdf(s.rough, max(dot(n, v), 0.0), mix(vec3(0.04), c, s.metal)) * (now - had) * s.hollow;
+    }
+    // the lights go out with the first of it
+    return vec4(max(o, vec3(0.0)) + glow * (1.0 - saturate(gone * 4.0)), saturate(gone * 3.0) * 0.8);
+}

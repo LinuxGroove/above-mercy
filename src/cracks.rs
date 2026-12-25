@@ -161,7 +161,7 @@ pub struct Wall {
 
 impl Wall {
     pub fn new(seed: u64) -> Wall {
-        let im = image::open(crate::load::assets().join("bake/dam_give.png")).expect("dam_give.png").to_luma8();
+        let im = crate::load::picture("bake/dam_give.png").to_luma8();
         let size = (im.width() as usize, im.height() as usize);
         let light = crate::load::bytes("bake/dam_light.rgba");
         let mut w = Wall {
@@ -183,6 +183,18 @@ impl Wall {
         };
         w.next = w.dice.range(1.0, 3.0);
         w
+    }
+
+    /// The dam as good as new, for another go.
+    pub fn again(&mut self, seed: u64) {
+        (self.cracks, self.leaks) = (vec![], vec![]);
+        (self.dice, self.time, self.strength) = (Dice::new(seed), 0.0, 100.0);
+        self.next = self.dice.range(1.0, 3.0);
+        self.map.fill([255, 0, 0, 0]);
+        self.wet.fill(0);
+        self.flow.fill(0.0);
+        (self.wet_due, self.wet_new) = (0.0, true);
+        self.patches = vec![Patch { x: 0, y: 0, w: MAP.0 as u32, h: MAP.1 as u32, data: self.map.as_flattened().to_vec() }];
     }
 
     /// Whether a spot on the face is out in the open, not behind the rock.

@@ -1,0 +1,58 @@
+name: Snap
+
+# Builds the Linux snap (amd64 and arm64). Pushes to main publish it to the
+# Snap Store's edge channel and published releases to candidate (promoting to
+# stable is by hand). Publishing needs the STORE_LOGIN secret and never runs
+# for pull requests or other branches.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  snap:
+    name: snap (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    env:
+      HAVE_STORE_LOGIN: ${{ secrets.STORE_LOGIN != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # The snap build can't see the runner's environment, so the version goes in a file.
+      - name: Stamp the version
+        run: tools/version.sh | tee VERSION
+      - uses: snapcore/action-build@v1
+        id: build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: above-mercy-snap-${{ matrix.arch }}
+          path: ${{ steps.build.outputs.snap }}
+          retention-days: 5
+      - name: Publish to the candidate channel
+        if: env.HAVE_STORE_LOGIN == 'true' && (github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && github.ref_type == 'tag'))
+        uses: snapcore/action-publish@v1
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.STORE_LOGIN }}
+        with:
+          snap: ${{ steps.build.outputs.snap }}
+          release: candidate
+      - name: Publish to the edge channel
+        if: env.HAVE_STORE_LOGIN == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: snapcore/action-publish@v1
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.STORE_LOGIN }}
+        with:
+          snap: ${{ steps.build.outputs.snap }}
+          release: edge

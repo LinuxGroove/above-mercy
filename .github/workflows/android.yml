@@ -1,0 +1,179 @@
+name: Android
+
+# Builds an APK to install by hand on a phone (android/README.md), and
+# starts the same game in an emulator. Releases get the APK attached; to add
+# it to one that's already out, run this by hand on its tag. Pull requests run
+# it only when they touch what Android has of its own.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - .github/workflows/android.yml
+      - android/**
+      - crates/android/**
+      - src/touch.rs
+      - src/touch/**
+      - src/load.rs
+      - tools/android*.sh
+      - tools/pack-assets.sh
+      - Cargo.lock
+      - Cargo.toml
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # the runner has this one already
+  NDK: 29.0.14206865
+  CARGO_NDK: 4.1.2
+
+# a newer push replaces a build that's still running
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+
+jobs:
+  apk:
+    name: APK for phones
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write  # attach the APK to a release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Stamp the version
+        run: tools/version.sh | tee VERSION
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # pull requests read main's cache but don't each write their own
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: Build the APK
+        run: |
+          command -v cargo-ndk || cargo install cargo-ndk --locked --version "$CARGO_NDK"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK"
+          tools/android.sh arm64-v8a
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/apksigner" verify --print-certs build/android/*.apk
+          "$tools/zipalign" -c -P 16 4 build/android/*.apk
+          "$tools/aapt2" dump badging build/android/*.apk | head -20
+          ls -l build/android
+      # not zipped, so a phone's browser downloads something it can open
+      - uses: actions/upload-artifact@v7
+        with:
+          path: build/android/*.apk
+          archive: false
+          retention-days: 30
+      - name: Attach to the release
+        if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && github.ref_type == 'tag')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref_name }}
+        run: gh release upload "$TAG" build/android/*.apk --clobber
+
+  emulator:
+    name: Starts in an emulator
+    # a release's commit was already tried on main
+    if: github.event_name != 'release'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Stamp the version
+        run: tools/version.sh | tee VERSION
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # pull requests read main's cache but don't each write their own
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: Build it for the emulator
+        env:
+          # quicker to build; only the phone's has to be small and fast
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+        run: |
+          command -v cargo-ndk || cargo install cargo-ndk --locked --version "$CARGO_NDK"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK"
+          tools/android.sh x86_64
+          # room for the emulator
+          rm -rf target/x86_64-linux-android/release/{deps,build,incremental}
+          df -h /
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Pillow, to look at the pictures with
+        run: pip install --quiet --break-system-packages pillow
+      - name: Start the game
+        uses: reactivecircus/android-emulator-runner@v2
+        timeout-minutes: 40
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          cores: 4
+          ram-size: 6144M
+          disk-size: 6000M
+          disable-animations: true
+          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -camera-back none -gpu swiftshader_indirect -feature Vulkan
+          script: tools/android-smoke.sh build/android/*.apk build/android-smoke
+      # what it said, in the log itself, and that it drew something
+      - name: What the emulator showed
+        if: always()
+        run: |
+          grep -hE "RustStdout|event " build/android-smoke/logcat.txt | grep -v "swap chain" | cut -c1-300 | awk '!seen[substr($0, 34)]++' | head -150 || true
+          cat build/android-smoke/logs/crash-*.txt 2>/dev/null | head -60 || true
+          grep -E "ANR|AndroidRuntime|Fatal signal|not responding|lowmemorykiller" build/android-smoke/logcat.txt | cut -c1-300 | tail -40 || true
+          python3 - <<'PY'
+          import base64, glob, io, sys
+          from PIL import Image
+          black = []
+          for f in sorted(glob.glob("build/android-smoke/*.png")):
+              i = Image.open(f).convert("RGB")
+              print(f, i.size)
+              if max(hi for _, hi in i.getextrema()) < 40:
+                  black.append(f)
+          # small enough to read out of the log, where the zip can't be reached
+          sheet = Image.new("RGB", (1200, 810))
+          for k, n in enumerate(["started", "rising", "grouting", "paused", "back"]):
+              try:
+                  i = Image.open(f"build/android-smoke/{n}.png").convert("RGB")
+              except OSError:
+                  continue
+              i.thumbnail((600, 270))
+              sheet.paste(i, (k % 2 * 600, k // 2 * 270))
+          b = io.BytesIO()
+          sheet.save(b, "JPEG", quality=60)
+          print("sheet:", base64.b64encode(b.getvalue()).decode())
+          if black:
+              sys.exit(f"black, so the game drew nothing: {black}")
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: android-emulator
+          path: build/android-smoke
+          retention-days: 14

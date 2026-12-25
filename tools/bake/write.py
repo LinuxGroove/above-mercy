@@ -6,6 +6,8 @@ import sys
 import numpy as np
 import zstandard
 
+from write_smooth import smooth
+
 SRC, OUT = sys.argv[1], sys.argv[2]
 d = np.load(SRC + "/lit.npz")
 groups, FS = pickle.load(open(SRC + "/groups.pkl", "rb"))
@@ -14,18 +16,6 @@ P, N, C, AX, V, I, AO, BN = [d[k] for k in ("P", "N", "C", "AX", "V", "I", "AO",
 
 def turn(a):
     return np.stack([a[:, 0], a[:, 2], -a[:, 1]], 1)
-
-
-def smooth(f, a, n, times=2):
-    """Evens out the tracing's grain along the surface."""
-    e = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
-    c = np.bincount(e.ravel(), minlength=n).astype(np.float32)[:, None] + 1
-    for _ in range(times):
-        s = a.copy()
-        for k in range(a.shape[1]):
-            s[:, k] += np.bincount(e[:, 0], a[e[:, 1], k], n) + np.bincount(e[:, 1], a[e[:, 0], k], n)
-        a = s / c
-    return a
 
 
 VT = np.dtype([("p", "<f4", 3), ("n", "<i2", 4), ("c", "u1", 4), ("l", "u1", 4), ("b", "i1", 4), ("a", "u1", 4)])

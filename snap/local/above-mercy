@@ -1,0 +1,19 @@
+#!/bin/sh
+# Starts the game. libasound's PulseAudio plugin finds the sound server here;
+# PipeWire desktops answer as PulseAudio too.
+if [ -z "$PULSE_SERVER" ] && [ -n "$XDG_RUNTIME_DIR" ]; then
+    for dir in "$XDG_RUNTIME_DIR/pulse" "$XDG_RUNTIME_DIR/../pulse" "$XDG_RUNTIME_DIR/snap.$SNAP_NAME/pulse"; do
+        if [ -e "$dir/native" ]; then
+            export PULSE_SERVER="unix:$dir/native"
+            break
+        fi
+    done
+fi
+case "$SNAP_ARCH" in
+    amd64) triplet=x86_64-linux-gnu ;;
+    arm64) triplet=aarch64-linux-gnu ;;
+esac
+if [ -n "$triplet" ]; then
+    export LD_LIBRARY_PATH="$SNAP/usr/lib/$triplet/pulseaudio${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
+exec "$SNAP/bin/above-mercy" "$@"

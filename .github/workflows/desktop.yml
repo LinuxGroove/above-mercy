@@ -1,0 +1,137 @@
+name: Windows and macOS
+
+# Builds the game for Windows (x86_64) and macOS (a universal, ad-hoc signed
+# app), each in a zip with its assets. Releases get the zips attached; to add
+# them to one that's already out, run this by hand on its tag. Linux players
+# get snaps. Pull requests run it only when they touch how it's built.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - .github/workflows/desktop.yml
+      - tools/pack-assets.sh
+      - tools/version.sh
+      - build.rs
+      - Cargo.lock
+      - Cargo.toml
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+# a newer push replaces a build that's still running
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows
+            runner: windows-latest
+          - os: macos
+            runner: macos-latest
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: write  # attach the zips to a release
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Stamp the version
+        id: version
+        run: |
+          v=$(tools/version.sh)
+          echo "$v" > VERSION
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.os == 'macos' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # pull requests read main's cache but don't each write their own
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build for Windows
+        if: matrix.os == 'windows'
+        run: |
+          cargo build --release --locked
+          mkdir -p dist/above-mercy
+          cp target/release/above-mercy.exe LICENSE dist/above-mercy/
+          tools/pack-assets.sh dist/above-mercy/assets
+          dist/above-mercy/above-mercy.exe --version
+          cd dist && 7z a -tzip "above-mercy-${{ steps.version.outputs.version }}-windows-x86_64.zip" above-mercy >/dev/null
+      - name: Build for macOS
+        if: matrix.os == 'macos'
+        run: |
+          v=${{ steps.version.outputs.version }}
+          for t in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --release --locked --target "$t"
+          done
+          app="dist/Above Mercy.app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          lipo -create -output "$app/Contents/MacOS/above-mercy" target/{aarch64,x86_64}-apple-darwin/release/above-mercy
+          tools/pack-assets.sh "$app/Contents/Resources/assets"
+          # the icon in every size macOS asks for
+          mkdir icon.iconset
+          for s in 16 32 128 256; do
+            sips -z $s $s snap/gui/above-mercy.png --out icon.iconset/icon_${s}x$s.png >/dev/null
+            sips -z $((s * 2)) $((s * 2)) snap/gui/above-mercy.png --out icon.iconset/icon_${s}x$s@2x.png >/dev/null
+          done
+          iconutil -c icns icon.iconset -o "$app/Contents/Resources/above-mercy.icns"
+          # macOS wants plain numbers in the app's version
+          short=${v%%+*}
+          cat > "$app/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>Above Mercy</string>
+            <key>CFBundleDisplayName</key><string>Above Mercy</string>
+            <key>CFBundleIdentifier</key><string>com.linuxgroove.abovemercy</string>
+            <key>CFBundleExecutable</key><string>above-mercy</string>
+            <key>CFBundleIconFile</key><string>above-mercy</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>$short</string>
+            <key>CFBundleVersion</key><string>$short</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          PLIST
+          codesign --force --deep -s - "$app"
+          codesign --verify --deep --strict "$app"
+          "$app/Contents/MacOS/above-mercy" --version
+          cp LICENSE dist/
+          cd dist && zip -q -r -y "above-mercy-$v-macos.zip" "Above Mercy.app" LICENSE
+      # a Mac runner has graphics, so it can show that the game draws there
+      - name: Take a picture on macOS
+        if: matrix.os == 'macos'
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          "dist/Above Mercy.app/Contents/MacOS/above-mercy" --shot="$PWD/dist/macos.png" --size=1280x720 --scans=512 --spray=100 --after=9 --ahead=170 2>&1 | tail -30
+          ls -l dist/macos.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: above-mercy-${{ matrix.os }}
+          path: |
+            dist/*.zip
+            dist/*.png
+          retention-days: 5
+      - name: Attach to the release
+        if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && github.ref_type == 'tag')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref_name }}
+        run: gh release upload "$TAG" dist/*.zip --clobber

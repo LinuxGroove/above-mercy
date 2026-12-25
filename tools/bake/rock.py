@@ -107,8 +107,9 @@ def push(x, y, z, steep, vox):
 
 
 @njit(parallel=True, cache=True)
-def field(x0, y0, z0, vox, nx, ny, nz, H, G):
-    """The field on a chunk's grid; H and G are the hill's height and slope."""
+def field(x0, y0, z0, vox, nx, ny, nz, H, G, Q):
+    """The field on a chunk's grid; H and G are the hill's height and slope,
+    and Q how rough it's let be."""
     F = np.empty((nx, ny, nz), np.float32)
     for i in prange(nx):
         x = x0 + i * vox
@@ -120,7 +121,7 @@ def field(x0, y0, z0, vox, nx, ny, nz, H, G):
             for q in range(nz):
                 z = z0 + q * vox
                 d = (z - h) * k
-                F[i, j, q] = d if abs(d) > 24 else d - push(x, y, z, st, vox)
+                F[i, j, q] = d if abs(d) > 24 else d - push(x, y, z, st, vox) * Q[i, j]
     return F
 
 
@@ -141,6 +142,9 @@ class Hill:
             H = H * (1 - w) + w * mc(h, [(Y - y0) / st, (X - x0) / st], order=3, mode="nearest")
         return H
 
+    def rough(s, X, Y):
+        return np.ones_like(X)
+
 
 def chunk(hill, x0, y0, size, vox):
     """One column of rock: its corners and faces, or nothing under the lake."""
@@ -159,7 +163,7 @@ def chunk(hill, x0, y0, size, vox):
             return None
         lo = max(lo, 184.0)
     lo = np.floor(lo / vox) * vox
-    F = field(x[0], y[0], lo, vox, len(x), len(y), int((hi - lo) / vox) + 2, H, G)
+    F = field(x[0], y[0], lo, vox, len(x), len(y), int((hi - lo) / vox) + 2, H, G, hill.rough(X, Y))
     if F.min() > 0 or F.max() < 0:
         return None
     v, f, nr, _ = marching_cubes(F, 0.0, spacing=(vox,) * 3)

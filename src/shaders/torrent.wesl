@@ -1,0 +1,218 @@
+// The lake coming through: the thick of the falling water as one sheet that
+// tears into billows, and the canyon's floor under it, all white water.
+import bevy_pbr::render::mesh_view_bindings::view;
+
+@group(3) @binding(0) var<uniform> env: Env;
+@group(3) @binding(1) var sky: texture_2d<f32>;
+@group(3) @binding(2) var sky_sampler: sampler;
+@group(3) @binding(3) var sun_map: texture_3d<f32>;
+@group(3) @binding(4) var light_map: texture_3d<f32>;
+@group(3) @binding(5) var smp: sampler;
+
+struct In {
+    // the fall: round the wall, and seconds since it went over. The floor:
+    // along the canyon and across it. The front: across the valley, and along
+    // its shape from the foot. z is 1 for the floor and 2 for the front.
+    @location(0) position: vec3<f32>,
+};
+struct Out {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) p: vec3<f32>,
+    @location(1) n: vec3<f32>,
+    // the water's own place, which it carries with it, and its foam
+    @location(2) q: vec3<f32>,
+    // how deep in the billows it is, and whether it's there at all
+    @location(3) h: vec2<f32>,
+    @location(4) @interpolate(flat) floor_: f32,
+};
+fn fbm3(p: vec3<f32>, n: i32) -> f32 {
+    var s = 0.0;
+    var a = 0.5;
+    var q = p;
+    for (var i = 0; i < n; i++) {
+        s += a * (noise3(q) * 2.0 - 1.0);
+        q = q * 2.1 + 13.1;
+        a *= 0.55;
+    }
+    return s;
+}
+struct Bit {
+    p: vec3<f32>,
+    foam: f32,
+    high: f32,
+    here: f32,
+};
+fn falling(w: f32, a: f32) -> Bit {
+    var o: Bit;
+    let since = env.broke.x;
+    let tt = max(a, 0.0);
+    // when this bit of it went over
+    let left = since - tt;
+    let b = brim(w, left);
+    o.here = min(b.y - b.x - 1.0, left * 4.0);
+    // lumps go over together and stay together as they fall, slowly turning
+    let lump = vec3(w / 14.0, left * 1.15, tt * 0.33);
+    let bil = abs(fbm3(lump, 4)) * 1.5;
+    let fine = abs(fbm3(vec3(w / 4.2, left * 3.1, tt * 0.8) + 9.0, 3)) * 1.5;
+    let much = saturate(tt / 2.2);
+    let edge = saturate(min(w + 47.5, 66.0 - w) / 9.0);
+    let speed = 23.0 * (1.0 + 0.22 * (noise2(vec2(w / 16.0, left * 0.25)).x * 2.0));
+    var r = 260.0 - speed * tt * (0.55 + 0.45 * edge);
+    if a < 0.0 { r = 260.0 - a * 20.0; }
+    let y = b.y - 1.5 - 4.9 * tt * tt;
+    let lift = much * (bil * 13.0 + fine * 4.0 - 2.0);
+    o.p = place(env, w * (1.0 + 0.10 * tt), y + much * bil * 5.0, r);
+    let phi = w * env.broke.y / 215.0;
+    o.p += vec3(cos(phi), 0.0, sin(phi)) * lift;
+    o.foam = clamp(-0.25 + tt * 0.9 + (fine - 0.2) * 1.5, -0.4, 1.2);
+    // a front that has only just broken out is all torn
+    o.foam += 0.9 * (1.0 - smoothstep(0.2, 2.5, left));
+    o.high = saturate(bil * 1.4 + fine * 0.5);
+    return o;
+}
+fn running(x: f32, z: f32) -> Bit {
+    var o: Bit;
+    // the first of it lands about four seconds after, then runs
+    let since = env.broke.x - 3.6;
+    let front = 100.0 + since * 34.0 + 16.0 * noise2(vec2(z / 30.0, since * 0.3)).x;
+    let back = 100.0 - max(since, 0.0) * 40.0;
+    let full = saturate((front - x) / 45.0) * saturate((x - back) / 25.0 + 0.2) * step(0.0, since);
+    let t = env.sun.w;
+    let base = 26.0 * exp(-(x - 60.0) * (x - 60.0) / 22500.0) + 6.0 - x * 0.008;
+    // it all goes one way, the big waves slower than what rides on them
+    let w1 = abs(fbm3(vec3((x - t * 17.0) / 34.0, z / 24.0, t * 0.22), 5)) * 1.5;
+    let w2 = fbm3(vec3((x - t * 25.0) / 6.0, z / 5.0, t * 0.6), 3);
+    let rush = 1.0 + 0.7 * smoothstep(60.0, 0.0, front - x);
+    let lift = (w1 * 17.0 * rush + w2 * 2.2);
+    let y = -8.6 + (base + 8.0 + lift) * pow(full, 0.6);
+    o.p = vec3(x, y, z);
+    o.foam = clamp(1.15 - (x - 60.0) / 330.0 + lift / 22.0 - 0.2, 0.0, 1.3);
+    o.high = saturate(w1 * 1.6 + w2 * 0.4 + 0.1);
+    o.here = full * 20.0 - 0.1;
+    return o;
+}
+// the front of it going down the valley, a wall of lumps rolling over
+fn rolling(z: f32, s: f32) -> Bit {
+    var o: Bit;
+    let t = env.broke.x;
+    let c = ridden(t, z, s);
+    let mid = front_x(t);
+    let grown = smoothstep(6.5, 13.0, t);
+    let amp = saturate(s / 6.0) * (1.0 - 0.45 * saturate((s - 60.0) / 200.0));
+    // lumps are left behind slowly and climb the face as they go
+    let g = vec3(c.p.x - mid * 0.80, c.p.y - t * 3.2, z);
+    let q1 = abs(fbm3(g / vec3(17.0, 15.0, 17.0) + vec3(0.0, 0.0, t * 0.05), 2)) * 1.25;
+    let q2 = abs(fbm3(g / vec3(6.5, 5.6, 6.5) + vec3(3.0, 0.0, t * 0.13), 2)) * 1.25;
+    let q3 = abs(fbm3(g / vec3(2.4, 2.1, 2.4) + vec3(0.0, 5.0, t * 0.3), 2)) * 1.25;
+    let d = (q1 * 7.5 + q2 * 6.5 * (0.5 + q1 * 1.6) + q3 * 3.6 * (0.4 + q2 * 2.0) - 2.6) * amp;
+    o.p = c.p + c.n * d;
+    o.p.y -= (1.0 - grown) * 30.0;
+    let hollow = saturate(1.0 - q2 * 4.5) * 0.6 + saturate(1.0 - q3 * 5.0) * 0.4;
+    o.foam = clamp(0.62 + s / 60.0 * 0.15 - hollow * 0.60 + 0.65 * fbm3(vec3(z / 9.0, (s - t * 5.0) * 0.35 / 9.0, 4.0), 4), -0.2, 1.3);
+    o.high = 1.0 - hollow;
+    // where the lake is still landing it's its own water
+    o.here = select(-1.0, min(c.p.x - 130.0, 20.0), t > 6.5);
+    return o;
+}
+@vertex
+fn vertex(v: In) -> Out {
+    var o: Out;
+    if env.broke.x < 0.0 {
+        o.clip = vec4(0.0, 0.0, -1.0, 1.0);
+        return o;
+    }
+    var a: Bit;
+    var b: Bit;
+    var c: Bit;
+    if v.position.z < 0.5 {
+        a = falling(v.position.x, v.position.y);
+        b = falling(v.position.x + 0.7, v.position.y);
+        c = falling(v.position.x, v.position.y + 0.03);
+        o.n = normalize(cross(c.p - a.p, b.p - a.p) * env.broke.y);
+        o.q = vec3(v.position.x, env.broke.x - v.position.y, a.foam);
+        // it's what runs off the land after, not a lid on it
+        if v.position.y < 0.0 { o.q.z = -0.4; }
+    } else if v.position.z > 1.5 {
+        a = rolling(v.position.x, v.position.y);
+        b = rolling(v.position.x + 0.45, v.position.y);
+        c = rolling(v.position.x, v.position.y + 0.45);
+        o.n = normalize(cross(b.p - a.p, c.p - a.p));
+        o.q = vec3(v.position.x, v.position.y, a.foam);
+    } else {
+        a = running(v.position.x, v.position.y);
+        b = running(v.position.x + 0.9, v.position.y);
+        c = running(v.position.x, v.position.y + 0.9);
+        o.n = normalize(cross(c.p - a.p, b.p - a.p));
+        o.q = vec3(v.position.x, v.position.y, a.foam);
+    }
+    o.p = a.p;
+    o.h = vec2(a.high, a.here);
+    o.floor_ = v.position.z;
+    o.clip = view.clip_from_world * vec4(a.p, 1.0);
+    return o;
+}
+// torn water close up: which way it leans and how high it stands
+fn torn(q: vec2<f32>, px: f32) -> vec3<f32> {
+    var s = vec3(0.0);
+    var f = 0.35;
+    var a = 1.0;
+    let bend = noise2(q * 0.21).yz * 0.9;
+    for (var k = 0; k < 6; k++) {
+        let n = noise2((q + bend) * f + f32(k) * 7.3);
+        let keep = 1.0 - smoothstep(0.15, 0.5, px * f);
+        // ridged, so it comes out as crests and threads rather than lumps
+        s += vec3((0.5 - abs(n.x)) * a, -sign(n.x) * n.yz * a * f) * keep;
+        f *= 2.03;
+        a *= 0.58;
+    }
+    return s;
+}
+@fragment
+fn fragment(i: Out) -> @location(0) vec4<f32> {
+    let p = i.p;
+    let eye = view.world_position.xyz;
+    let t = env.sun.w;
+    let floor_ = i.floor_ > 0.5 && i.floor_ < 1.5;
+    let front = i.floor_ > 1.5;
+    // its own coordinates in metres: across, and along the way it goes
+    var q = vec2(i.q.x, -i.q.y * 14.0);
+    if floor_ { q = vec2(i.q.y, i.q.x - t * 20.0); }
+    if front { q = vec2(i.q.x, i.q.y - t * 5.0); }
+    let edge = noise2(q * 0.35).x + 0.5 * noise2(q * 1.1).x;
+    if i.h.y < edge * 3.0 + 0.4 { discard; }
+    let px = max(length(dpdx(p)), length(dpdy(p)));
+    // drawn out along the fall
+    let r = torn(q * vec2(1.0, 0.42), px);
+    var ng = normalize(i.n);
+    if dot(ng, eye - p) < 0.0 && !floor_ { ng = -ng; }
+    let up = select(vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), floor_ || (front && abs(ng.y) > 0.75));
+    let tu = normalize(cross(up, ng));
+    let tv = cross(ng, tu);
+    let k = i.q.z + (r.x - 0.55) * select(1.15, 1.7, front);
+    let white = smoothstep(0.05, 0.75, k);
+    var s: Surface;
+    s.p = p;
+    s.ng = ng;
+    s.n = normalize(ng - (tu * r.y + tv * r.z * 0.42) * mix(0.10, 0.62, white));
+    s.albedo = mix(vec3(0.030, 0.056, 0.046), vec3(0.78, 0.775, 0.75), white);
+    s.rough = mix(0.10, 0.70, white);
+    if front {
+        // brown with the valley's own earth
+        s.albedo = mix(vec3(0.085, 0.068, 0.050), vec3(0.60, 0.575, 0.53), white);
+        s.rough = mix(0.32, 0.75, white);
+    }
+    s.metal = 0.0;
+    let at = outside(env, p);
+    let g = (at - env.grid.xyz) / env.grid.w / env.cells.xyz;
+    s.sun = textureSampleLevel(sun_map, smp, g, 0.0).r;
+    s.ambient = textureSampleLevel(light_map, smp, g, 0.0).rgb * PI * (0.85 + 0.35 * s.n.y);
+    s.ao = 0.8;
+    s.bent = normalize(ng + vec3(0.0, 0.6, 0.0));
+    // the troughs between billows see less of the sky
+    let trough = mix(0.42, 1.0, smoothstep(0.0, 0.65, i.h.x)) * mix(0.55, 1.0, smoothstep(0.15, 0.9, r.x));
+    s.hollow = mix(1.0, trough, 0.4 + 0.6 * white);
+    var c = shade(env, sky, sky_sampler, s, eye);
+    // foam is lit through as well as on
+    c += s.albedo / PI * env.sun_color.rgb * s.sun * white * 0.10 * trough;
+    return vec4(c, 0.85);
+}

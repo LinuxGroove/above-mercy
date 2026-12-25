@@ -16,6 +16,9 @@ struct Env {
     cells: vec4<f32>,
     // the engine's light on the wall: how strong, and its colour
     flame: vec4<f32>,
+    // how long ago the dam gave way (less than 0 if it hasn't), and which side
+    // of the middle went: 1 as the mockup has it, -1 the other way about
+    broke: vec4<f32>,
 };
 
 fn hash2(p: vec2<f32>) -> vec2<f32> {
@@ -142,4 +145,55 @@ fn shade(e: Env, sky: texture_2d<f32>, ss: sampler, s: Surface, eye: vec3<f32>) 
         }
     }
     return c;
+}
+
+// ---- the dam giving way (breach.rs has the same numbers)
+// Places are metres round the wall (w, turned about for the other side), up
+// it, and out from the arch's middle.
+fn place(e: Env, w: f32, y: f32, r: f32) -> vec3<f32> {
+    let phi = w * e.broke.y / 215.0;
+    return vec3(260.0 - r * cos(phi), y, -r * sin(phi));
+}
+fn round_wall(e: Env, p: vec3<f32>) -> f32 {
+    return atan2(-p.z, 260.0 - p.x) * 215.0 * e.broke.y;
+}
+fn deep(y: f32) -> f32 {
+    return 13.7 + 128.0 * pow(clamp((210.0 - y) / 210.0, 1e-4, 1.1), 1.55);
+}
+// what's left standing in the end
+fn sill(w: f32) -> f32 {
+    var u = array(-49.0, -47.0, -39.0, -27.0, -10.0, 8.0, 24.0, 38.0, 50.0, 60.0, 67.0, 69.0);
+    var y = array(216.0, 198.0, 152.0, 120.0, 94.0, 80.0, 85.0, 104.0, 141.0, 178.0, 206.0, 216.0);
+    if w <= u[0] || w >= u[11] { return 216.0; }
+    var i = 0;
+    while i < 10 && w > u[i + 1] { i++; }
+    return mix(y[i], y[i + 1], (w - u[i]) / (u[i + 1] - u[i]));
+}
+// the hole at a moment: its bottom and its top. It bursts through low in the
+// middle and tears outwards until the road over it goes too.
+fn hole(w: f32, t: f32) -> vec2<f32> {
+    let d = (w - 8.0) * 0.92;
+    let far = max(t, 0.0) * 25.0;
+    let half = sqrt(max(far * far - d * d, 0.0)) * 1.3;
+    if half <= 0.0 { return vec2(125.0, 125.0); }
+    let low = max(sill(w), 125.0 - half);
+    return vec2(low, max(125.0 + half, low));
+}
+// the top of the water going through: all of it once the road is gone
+fn brim(w: f32, t: f32) -> vec2<f32> {
+    // the water is there first, pushing the wall out ahead of it
+    let h = hole(w, select(t, t + 0.35, t > 0.0));
+    let s = h.x;
+    return vec2(s, min(s + 0.70 * max(199.0 - s, 0.0), h.y));
+}
+// inside the wall the light maps only know the dark, so they're asked just
+// outside it
+fn outside(e: Env, p: vec3<f32>) -> vec3<f32> {
+    if e.broke.x < 0.0 || p.x > 200.0 { return p; }
+    let c = vec2(260.0 - p.x, -p.z);
+    let r = length(c);
+    let want = 260.0 - deep(p.y) - 7.0;
+    if r <= want { return p; }
+    let q = c * want / r;
+    return vec3(260.0 - q.x, p.y, -q.y);
 }

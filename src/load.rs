@@ -6,6 +6,7 @@ use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerD
 use bevy::mesh::{Indices, MeshVertexAttribute, PrimitiveTopology, VertexAttributeValues, VertexFormat};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension};
+#[cfg(not(target_os = "android"))]
 use std::path::PathBuf;
 
 /// The way a corner faces, and how much of the sun reaches it.
@@ -19,18 +20,41 @@ pub const BENT: MeshVertexAttribute = MeshVertexAttribute::new("Bent", 988_540_1
 /// Roughness, metal, glow and which scan.
 pub const MAKE: MeshVertexAttribute = MeshVertexAttribute::new("Make", 988_540_105, VertexFormat::Unorm8x4);
 
-/// Where the game's files are: beside the program, or the source's own.
-pub fn assets() -> PathBuf {
+/// Where the game's files are: beside the program, in a Mac app's Resources,
+/// or the source's own.
+#[cfg(not(target_os = "android"))]
+fn assets() -> PathBuf {
     if let Some(d) = std::env::var_os("ABOVE_MERCY_ASSETS") {
         return d.into();
     }
-    let beside = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.join("assets"))).filter(|p| p.join("bake").is_dir());
-    beside.unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/assets")))
+    let program = std::env::current_exe().ok();
+    let beside = program.as_deref().and_then(|p| p.parent()).map(|p| [p.join("assets"), p.join("../Resources/assets")]);
+    beside.into_iter().flatten().find(|p| p.join("bake").is_dir()).unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/assets")))
 }
 
+/// A file of the game's, whole.
+#[cfg(target_os = "android")]
+pub fn bytes(name: &str) -> Vec<u8> {
+    use std::io::Read;
+    // packed in the app itself (android/app/build.gradle)
+    let app = bevy::android::ANDROID_APP.get().expect("the app");
+    let path = std::ffi::CString::new(name).expect("a plain name");
+    let mut file = app.asset_manager().open(&path).unwrap_or_else(|| panic!("{name} isn't in the app"));
+    let mut out = Vec::with_capacity(file.length());
+    file.read_to_end(&mut out).unwrap_or_else(|e| panic!("{name}: {e}"));
+    out
+}
+
+/// A file of the game's, whole.
+#[cfg(not(target_os = "android"))]
 pub fn bytes(name: &str) -> Vec<u8> {
     let path = assets().join(name);
     std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// One of the game's pictures.
+pub fn picture(name: &str) -> image::DynamicImage {
+    image::load_from_memory(&bytes(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
 fn u32_at(b: &[u8], at: &mut usize) -> usize {
@@ -125,16 +149,15 @@ pub fn mips(mut a: Vec<u8>, mut w: usize, mut h: usize, normals: bool) -> (Vec<u
     (out, n)
 }
 
-/// The scans in the order the shaders number them.
+/// The scans in the order the shaders number them (tools/pack-assets.sh reads
+/// this line for what to ship).
 const SCANS: [&str; 7] = ["rock_face_03", "rock_boulder_dry", "cliff_side", "dry_ground_rocks", "coast_sand_rocks_02", "concrete_wall_008", "rock_face"];
 
 /// The scans as two stacks: colour against each one's middle tone (half is
 /// the middle), and shape (which way it leans, height and roughness).
 pub fn scans(size: u32) -> (Image, Image) {
-    let dir = assets().join("scans");
     let open = |id: &str, what: &str, ext: &str| {
-        let p = dir.join(format!("{id}_{what}.{ext}"));
-        let im = image::open(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+        let im = picture(&format!("scans/{id}_{what}.{ext}"));
         if im.width() == size { im } else { im.resize_exact(size, size, image::imageops::FilterType::Triangle) }
     };
     let layers: Vec<(Vec<u8>, Vec<u8>, u32)> = std::thread::scope(|s| {

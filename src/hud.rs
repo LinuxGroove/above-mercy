@@ -5,9 +5,10 @@ use bevy::prelude::*;
 
 use crate::cracks::Wall;
 use crate::pilot::Pilot;
+use crate::story::Flying;
 
 /// How many people live in Mercy, and how long it takes to get them all out.
-const PEOPLE: f32 = 2140.0;
+pub const PEOPLE: f32 = 2140.0;
 const ALL_OUT: f32 = 900.0;
 
 #[derive(Component)]
@@ -25,10 +26,17 @@ enum Fills {
 #[derive(Component)]
 struct Sight;
 
+/// The two bars' corners, which make room for the sticks on a phone (`touch`).
+#[derive(Component)]
+pub enum Corner {
+    Left,
+    Right,
+}
+
 #[derive(Resource, Clone)]
-struct Fonts {
-    bold: Handle<Font>,
-    plain: Handle<Font>,
+pub struct Fonts {
+    pub bold: Handle<Font>,
+    pub plain: Handle<Font>,
 }
 
 pub fn plugin(app: &mut App) {
@@ -48,6 +56,11 @@ pub fn clock(t: f32) -> String {
     format!("{}:{:02}.{}", t as u32 / 60, t as u32 % 60, (t * 10.0) as u32 % 10)
 }
 
+/// Words over the picture.
+pub fn words(s: &str, font: &Handle<Font>, size: f32) -> impl Bundle {
+    (Text::new(s), TextFont { font: font.clone().into(), font_size: FontSize::Vh(size), ..default() }, TextColor(Color::srgb(0.97, 0.95, 0.91)), TextShadow { offset: Vec2::new(0.0, 2.0), color: Color::srgba(0.0, 0.0, 0.0, 0.55) })
+}
+
 fn build(mut commands: Commands, fonts: Res<Fonts>) {
     let white = Color::srgb(0.97, 0.95, 0.91);
     let soft = Color::srgba(0.97, 0.95, 0.91, 0.75);
@@ -61,18 +74,24 @@ fn build(mut commands: Commands, fonts: Res<Fonts>) {
         )
     };
     commands.spawn((
+        Flying,
         Node { position_type: PositionType::Absolute, width: percent(100), top: vh(3), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, ..default() },
         children![(Says::Clock, text("0:00.0", &fonts.bold, 9.0, white)), (Says::People, text("", &fonts.plain, 2.7, soft))],
     ));
     commands.spawn((
+        Flying,
+        Corner::Left,
         Node { position_type: PositionType::Absolute, left: vh(5), bottom: vh(5), flex_direction: FlexDirection::Column, ..default() },
         children![(Says::Dam, text("", &fonts.plain, 2.5, soft)), bar(36.0, Fills::Dam, Color::srgb(0.90, 0.87, 0.80))],
     ));
     commands.spawn((
+        Flying,
+        Corner::Right,
         Node { position_type: PositionType::Absolute, right: vh(5), bottom: vh(5), flex_direction: FlexDirection::Column, align_items: AlignItems::End, ..default() },
         children![text("Grout", &fonts.plain, 2.5, soft), bar(36.0, Fills::Tank, Color::srgb(0.96, 0.52, 0.14))],
     ));
     commands.spawn((
+        Flying,
         Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..default() },
         children![(
             Sight,
@@ -81,6 +100,7 @@ fn build(mut commands: Commands, fonts: Res<Fonts>) {
         )],
     ));
     commands.spawn((
+        Flying,
         Node { position_type: PositionType::Absolute, width: percent(100), top: percent(38), justify_content: JustifyContent::Center, ..default() },
         children![(Says::End, text("", &fonts.bold, 5.0, white), TextLayout::justify(Justify::Center))],
     ));

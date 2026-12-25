@@ -6,4 +6,21 @@ Built in Rust on [Bevy](https://bevy.org) 0.20. The idea, the research and the m
 
 Right now this is the look test: one view of the dam, in real time, against the first mockup. See [docs/look-test.md](docs/look-test.md).
 
+## Flying
+
+| To | Pad | Keyboard and mouse | Touch |
+|---|---|---|---|
+| Fly | Left stick | W A S D | Left stick, or a drag on the left |
+| Look | Right stick | Mouse | Right stick, or a drag on the right |
+| Rise | A or LT | Space | Rise, or push the left stick out onto it |
+| Sink | B or LB | Ctrl, Shift or C | Sink |
+| Spray grout | RT | Left click | Hold Grout and drag to aim |
+| Pause | Start | Escape | The button at the top left |
+
+The same list is on the screen until you've used each one, and on the pause page. F11 switches between a window and the whole screen, and `--windowed` starts in a window. It needs a graphics card with Vulkan (Metal on a Mac, DirectX 12 or Vulkan on Windows).
+
+## Builds
+
+Every push builds the game: [the snap](https://github.com/LinuxGroove/above-mercy/actions/workflows/snap.yml), [Windows and macOS](https://github.com/LinuxGroove/above-mercy/actions/workflows/desktop.yml) and [Android](https://github.com/LinuxGroove/above-mercy/actions/workflows/android.yml) ([how to install it](android/README.md)). Sign in to GitHub, open the newest run with a green check, and download it under **Artifacts**. The Windows and macOS builds aren't signed by Microsoft or Apple: on Windows choose **More info**, **Run anyway**; on a Mac, open it once, then allow it in System Settings, Privacy & Security.
+
 Copyright The LinuxGroove team. AGPL-3.0-or-later.

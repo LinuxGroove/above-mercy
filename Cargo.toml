@@ -1,12 +1,22 @@
-[package]
-name = "above-mercy"
+[workspace]
+members = [".", "crates/android"]
+# the Android library is only built by tools/android.sh
+default-members = ["."]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "AGPL-3.0-or-later"
+
+[package]
+name = "above-mercy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
 description = "Hold a failing dam together from a jetpack, for as long as you can"
 
 [dependencies]
-bevy = { version = "0.20.1", features = ["jpeg", "bevy_solari"] }
+bevy = { version = "0.20.1", features = ["jpeg"] }
 bytemuck = { version = "1", features = ["derive"] }
 half = { version = "2", features = ["bytemuck"] }
 image = { version = "*", default-features = false, features = ["jpeg", "png"] }

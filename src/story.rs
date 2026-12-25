@@ -1,0 +1,270 @@
+//! What happens round a flight: a look at Mercy before it, the water reaching
+//! the town once the dam has gone, how long it held, and another go.
+
+use bevy::prelude::*;
+
+use crate::breach::{Already, Breach};
+use crate::cracks::Wall;
+use crate::hints::{Hands, caps};
+use crate::hud::{Fonts, PEOPLE, clock, out, words};
+use crate::pause::{ByTouch, Paused};
+use crate::pilot::{self, Pilot};
+use crate::smooth::Cut;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Scene {
+    /// Over Mercy, before anything happens.
+    Opening,
+    Flying,
+    /// The dam is going, with the pilot still flying.
+    Going,
+    /// Main Street, with the water coming.
+    Street,
+    /// Over the shops as it goes through them.
+    Shops,
+    /// The town from up the hill, and how long the dam held.
+    End,
+}
+
+#[derive(Resource)]
+pub struct Story {
+    pub scene: Scene,
+    /// Seconds into it.
+    t: f32,
+    /// Where it goes next, once the picture is dark.
+    next: Option<Scene>,
+    dark: f32,
+    seed: u64,
+    seen: bool,
+}
+
+/// A shot: the camera going slowly from one place to another, in the bake's
+/// z-up places, and its lens.
+struct Shot {
+    eye: [Vec3; 2],
+    to: [Vec3; 2],
+    lens: f32,
+    long: f32,
+}
+
+impl Scene {
+    fn shot(self) -> Option<Shot> {
+        let v = Vec3::new;
+        Some(match self {
+            Scene::Opening => Shot { eye: [v(1290.0, 128.0, 34.0), v(1258.0, 120.0, 30.0)], to: [v(900.0, 66.0, 34.0), v(880.0, 60.0, 38.0)], lens: 28.0, long: 8.0 },
+            Scene::Street => Shot { eye: [v(1165.0, 97.5, 3.4), v(1156.0, 97.2, 3.9)], to: [v(1000.0, 95.5, 12.0), v(1000.0, 95.5, 14.0)], lens: 27.0, long: 8.0 },
+            Scene::Shops => Shot { eye: [v(1182.0, 100.0, 22.0), v(1204.0, 106.0, 40.0)], to: [v(1010.0, 86.0, 22.0), v(1050.0, 88.0, 14.0)], lens: 25.0, long: 7.0 },
+            Scene::End => Shot { eye: [v(1400.0, -40.0, 96.0), v(1440.0, -20.0, 104.0)], to: [v(1080.0, 70.0, 0.0), v(1080.0, 64.0, 0.0)], lens: 26.0, long: 26.0 },
+            _ => return None,
+        })
+    }
+
+    /// How long after the break it starts, whatever came before.
+    fn since(self) -> Option<f32> {
+        match self {
+            Scene::Street => Some(25.6),
+            Scene::Shops => Some(33.6),
+            Scene::End => Some(40.6),
+            _ => None,
+        }
+    }
+
+    /// Whether the player is flying in it.
+    pub fn flies(self) -> bool {
+        matches!(self, Scene::Flying | Scene::Going)
+    }
+}
+
+/// How long the pilot has to watch the dam go, and how long a picture takes
+/// to go dark or come back.
+const GOING: f32 = 10.0;
+const FADE: f32 = 0.45;
+/// Where a flight starts, and which way it looks.
+const START: (Vec3, Vec2) = (Vec3::new(150.0, 160.0, 20.0), Vec2::new(1.4, -0.1));
+
+/// Over the picture: the dark, and the words of some scenes.
+#[derive(Component)]
+struct Dark;
+#[derive(Component)]
+struct Page(Scene);
+#[derive(Component)]
+struct Held;
+/// Which cap says how to go on.
+#[derive(Component)]
+struct Go(Hands);
+/// Only there while flying.
+#[derive(Component)]
+pub struct Flying;
+
+pub fn plugin(app: &mut App, start: Option<(Scene, f32)>, seed: u64) {
+    let (scene, t) = start.unwrap_or((Scene::Opening, 0.0));
+    app.insert_resource(Story { scene, t, next: None, dark: if start.is_some() { 0.0 } else { 1.0 }, seed, seen: false })
+        .add_systems(Startup, build)
+        .add_systems(Update, (tell.after(pilot::fly).before(pilot::wear), show).chain());
+}
+
+/// A scene by its name, and how far into it, for `--scene=street:3`.
+pub fn named(s: &str) -> Option<(Scene, f32)> {
+    let (name, t) = s.split_once(':').unwrap_or((s, "0"));
+    let scene = [("opening", Scene::Opening), ("flying", Scene::Flying), ("street", Scene::Street), ("shops", Scene::Shops), ("end", Scene::End)].into_iter().find(|n| n.0 == name)?.1;
+    Some((scene, t.parse().ok()?))
+}
+
+fn build(mut commands: Commands, fonts: Res<Fonts>, touch: Option<Res<ByTouch>>) {
+    let full = Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
+    let go = |p: &mut ChildSpawnerCommands, what: &str| {
+        if touch.is_some() {
+            p.spawn(words(&format!("Tap to {}", what.to_lowercase()), &fonts.plain, 3.0));
+            return;
+        }
+        for (hands, cap) in [(Hands::Keys, "Space"), (Hands::Pad, "A")] {
+            p.spawn((Go(hands), Node { column_gap: vh(1.4), align_items: AlignItems::Center, ..default() })).with_children(|r| {
+                caps(r, &[cap], &fonts);
+                r.spawn(words(what, &fonts.plain, 3.0));
+            });
+        }
+    };
+    commands.spawn((Page(Scene::Opening), Visibility::Hidden, Node { flex_direction: FlexDirection::Column, justify_content: JustifyContent::End, padding: UiRect::all(vh(7)), row_gap: vh(0.8), ..full.clone() })).with_children(|p| {
+        p.spawn(words("Mercy", &fonts.bold, 9.0));
+        p.spawn(words(&format!("{} people live under the dam. Hold it together while they get out.", PEOPLE as u32), &fonts.plain, 3.2));
+        p.spawn(Node { margin: UiRect::top(vh(2)), ..default() }).with_children(|p| go(p, "Start"));
+    });
+    commands.spawn((Page(Scene::End), Visibility::Hidden, Node { flex_direction: FlexDirection::Column, justify_content: JustifyContent::End, padding: UiRect::all(vh(7)), row_gap: vh(0.8), ..full.clone() })).with_children(|p| {
+        p.spawn(words("You held the dam for", &fonts.plain, 3.2));
+        p.spawn((Held, words("", &fonts.bold, 13.0)));
+        p.spawn((Page(Scene::End), words("", &fonts.plain, 3.2)));
+        p.spawn(Node { margin: UiRect::top(vh(2)), ..default() }).with_children(|p| go(p, "Fly again"));
+    });
+    commands.spawn((Dark, GlobalZIndex(3), full, BackgroundColor(Color::BLACK)));
+}
+
+/// Moves the story on.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn tell(
+    mut commands: Commands,
+    time: Res<Time>,
+    (keys, mouse, pads): (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>, Query<&Gamepad>),
+    touch: Option<Res<ByTouch>>,
+    paused: Res<Paused>,
+    mut touches: MessageReader<bevy::input::touch::TouchInput>,
+    mut story: ResMut<Story>,
+    mut wall: ResMut<Wall>,
+    mut breach: ResMut<Breach>,
+    mut pilot: ResMut<Pilot>,
+    mut cut: ResMut<Cut>,
+    mut cams: Query<(&mut Transform, &mut Projection), With<Camera3d>>,
+    mut lens: Local<Option<f32>>,
+) {
+    let tapped = touches.read().any(|t| t.phase == bevy::input::touch::TouchPhase::Started);
+    let on = keys.any_just_pressed([KeyCode::Space, KeyCode::Enter]) || mouse.just_pressed(MouseButton::Left) && touch.is_none() || tapped || pads.iter().any(|p| p.just_pressed(GamepadButton::South));
+    let on = on && !paused.0;
+    let dt = time.delta_secs().min(0.05);
+    // it starts out where it was asked to
+    if !story.seen {
+        story.seen = true;
+        if let Some(s) = story.scene.since() {
+            wall.strength = 0.0;
+            *breach = Breach { since: Some(s + story.t), side: 1.0 };
+        }
+    } else {
+        story.t += dt;
+    }
+    let (scene, t) = (story.scene, story.t);
+    let next = match scene {
+        Scene::Opening if on || t > 8.0 => Some(Scene::Flying),
+        Scene::Flying if wall.over() => {
+            // no need to go dark: it's all one flight
+            (story.scene, story.t) = (Scene::Going, 0.0);
+            None
+        }
+        Scene::Going if t > GOING => Some(Scene::Street),
+        Scene::Street if on => Some(Scene::End),
+        Scene::Street if t > 8.0 - FADE => Some(Scene::Shops),
+        Scene::Shops if on => Some(Scene::End),
+        Scene::Shops if t > 7.0 - FADE => Some(Scene::End),
+        Scene::End if on && t > 1.5 => Some(Scene::Flying),
+        _ => None,
+    };
+    if story.next.is_none() {
+        story.next = next;
+    }
+    let to = if story.next.is_some() { 1.0 } else { 0.0 };
+    story.dark = if to > story.dark { (story.dark + dt / FADE).min(1.0) } else { (story.dark - dt / FADE).max(0.0) };
+    if let Some(n) = story.next.filter(|_| story.dark >= 1.0) {
+        (story.scene, story.t, story.next) = (n, 0.0, None);
+        cut.0 = true;
+        match n {
+            Scene::Flying => {
+                if wall.time > 0.0 {
+                    story.seed += 1;
+                    wall.again(story.seed);
+                    breach.since = None;
+                    commands.remove_resource::<Already>();
+                }
+                *pilot = Pilot::new(START.0, START.1);
+            }
+            _ => breach.since = n.since(),
+        }
+    }
+    let Some(shot) = story.scene.shot() else {
+        if let Some(was) = lens.take() {
+            for (_, mut p) in &mut cams {
+                if let Projection::Perspective(p) = &mut *p {
+                    p.fov = was;
+                }
+            }
+        }
+        return;
+    };
+    // off somewhere else meanwhile
+    (pilot.posed, pilot.away) = (true, true);
+    // drifting: slow to start and slow to stop, and always level
+    let f = (story.t / shot.long).clamp(0.0, 1.0);
+    let f = f * f * (3.0 - 2.0 * f) * 0.4 + f * 0.6;
+    let place = |p: [Vec3; 2]| { let p = p[0].lerp(p[1], f); crate::turned(p.x, p.y, p.z) };
+    for (mut c, mut p) in &mut cams {
+        *c = Transform::from_translation(place(shot.eye)).looking_at(place(shot.to), Vec3::Y);
+        if let Projection::Perspective(p) = &mut *p {
+            lens.get_or_insert(p.fov);
+            p.fov = 2.0 * (18.0 / shot.lens / p.aspect_ratio).atan();
+        }
+    }
+}
+
+#[allow(clippy::type_complexity)]
+fn show(
+    story: Res<Story>,
+    wall: Res<Wall>,
+    hands: Option<Res<Hands>>,
+    mut dark: Query<&mut BackgroundColor, With<Dark>>,
+    mut pages: Query<(&Page, &mut Visibility, Option<&mut Text>), Without<Flying>>,
+    mut held: Query<&mut Text, (With<Held>, Without<Page>)>,
+    mut flying: Query<&mut Visibility, With<Flying>>,
+    mut gos: Query<(&Go, &mut Node)>,
+) {
+    for mut d in &mut dark {
+        d.0.set_alpha(story.dark);
+    }
+    let seen = |on: bool| if on { Visibility::Inherited } else { Visibility::Hidden };
+    for (p, mut v, text) in &mut pages {
+        v.set_if_neq(seen(p.0 == story.scene));
+        if let Some(mut t) = text {
+            let n = out(wall.time);
+            let says = if n >= PEOPLE as u32 { "Everyone was out of Mercy.".to_string() } else { format!("{n} people got out by road. The rest made it to high ground.") };
+            t.set_if_neq(Text(says));
+        }
+    }
+    for mut t in &mut held {
+        t.set_if_neq(Text(clock(wall.time)));
+    }
+    for mut v in &mut flying {
+        v.set_if_neq(seen(story.scene.flies()));
+    }
+    let hands = hands.map_or(Hands::Keys, |h| *h);
+    for (g, mut n) in &mut gos {
+        let d = if g.0 == hands { Display::Flex } else { Display::None };
+        if n.display != d {
+            n.display = d;
+        }
+    }
+}

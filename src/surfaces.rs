@@ -48,6 +48,8 @@ pub struct DamMaterial {
     harm: Handle<Image>,
     #[texture(12)]
     soaked: Handle<Image>,
+    #[texture(13)]
+    going: Handle<Image>,
 }
 
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
@@ -137,8 +139,8 @@ pub fn plugin(app: &mut App) {
     }
 }
 
-fn photo(name: &str) -> Image {
-    let im = image::open(load::assets().join(name)).unwrap_or_else(|e| panic!("{name}: {e}")).to_rgba8();
+pub fn photo(name: &str) -> Image {
+    let im = load::picture(name).to_rgba8();
     let (w, h) = im.dimensions();
     let (data, n) = load::mips(im.into_raw(), w as usize, h as usize, false);
     let mut out = load::raw(data, w, h, 1, TextureFormat::Rgba8Unorm, n);
@@ -179,29 +181,32 @@ fn build(
     let soaked = images.add(load::raw(wall.wet.clone(), w as u32, h as u32, 1, TextureFormat::R8Unorm, 1));
     let dam = dams.add(DamMaterial {
         env: *env,
-        color: images.add(photo("bake/dam_col.jpg")),
+        color: maps.wall.clone(),
         shape: images.add(photo("bake/dam_shape.jpg")),
         sun: images.add(load::raw(load::bytes("bake/dam_sun.r8"), 4096, 2048, 1, TextureFormat::R8Unorm, 1)),
-        light: images.add(load::raw(load::bytes("bake/dam_light.rgba"), 512, 256, 1, TextureFormat::Rgba8Unorm, 1)),
+        light: maps.wall_light.clone(),
         sky: maps.sky.clone(),
         scan_color: maps.scan_color.clone(),
         scan_shape: maps.scan_shape.clone(),
         harm: harm.clone(),
         soaked: soaked.clone(),
+        going: maps.going.clone(),
     });
     let lake = lakes.add(LakeMaterial { env: *env, sky: maps.sky.clone(), above: maps.above.clone(), sun: maps.air_sun.clone(), light: maps.air_light.clone() });
     let still = (NoFrustumCulling, NotShadowCaster, NotShadowReceiver);
     let wall_mesh = grid(|x, y| face(Vec2::new((x as f32 / 384.0 * 2.0 - 1.0) * cracks::HALF, cracks::TOP - 224.0 * y as f32 / 128.0)).0, 384, 128);
     commands.spawn((Mesh3d(meshes.add(wall_mesh)), MeshMaterial3d(dam.clone()), Transform::IDENTITY, still.clone()));
     // the lake, a fan out from the dam's back
-    let far = [259.0f32, 330.0, 480.0, 800.0, 1500.0, 3500.0, 9000.0, 20000.0, 55000.0];
+    // close behind it fine enough to pour through a gap
+    let mut far: Vec<f32> = (0..=70).map(|i| 259.0 + 90.0 * (i as f32 / 70.0).powf(1.3)).collect();
+    far.extend([360.0, 380.0, 410.0, 450.0, 500.0, 600.0, 800.0, 1500.0, 3500.0, 9000.0, 20000.0, 55000.0]);
     let lake_mesh = grid(
         |x, y| {
-            let a = (x as f32 / 96.0 * 2.0 - 1.0) * 88f32.to_radians();
+            let a = (x as f32 / 480.0 * 2.0 - 1.0) * 88f32.to_radians();
             Vec3::new(260.0 - far[y] * a.cos(), 200.0, -far[y] * a.sin())
         },
-        96,
-        8,
+        480,
+        far.len() - 1,
     );
     commands.spawn((Mesh3d(meshes.add(lake_mesh)), MeshMaterial3d(lake.clone()), Transform::IDENTITY, still.clone()));
     let river = grid(|x, y| Vec3::new(90.0 + 2400.0 * (x as f32 / 48.0).powi(2), -7.5, -400.0 + 800.0 * y as f32 / 16.0), 48, 16);

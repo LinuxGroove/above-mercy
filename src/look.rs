@@ -33,6 +33,7 @@ pub struct Env {
     pub grid: Vec4,
     pub cells: Vec4,
     pub flame: Vec4,
+    pub broke: Vec4,
 }
 
 impl Default for Env {
@@ -42,8 +43,9 @@ impl Default for Env {
             sun_color: sun_color().extend(1.0),
             pilot: Vec4::ZERO,
             grid: Vec4::new(-120.0, -16.0, -384.0, 4.0),
-            cells: Vec4::new(208.0, 112.0, 192.0, 0.05),
+            cells: Vec4::new(424.0, 112.0, 192.0, 0.05),
             flame: Vec4::ZERO,
+            broke: Vec4::new(-1.0, 1.0, 0.0, 0.0),
         }
     }
 }
@@ -58,6 +60,11 @@ pub struct Maps {
     pub scan_color: Handle<Image>,
     pub scan_shape: Handle<Image>,
     pub grade: Handle<Image>,
+    /// The wall's face, which its blocks take with them.
+    pub wall: Handle<Image>,
+    pub wall_light: Handle<Image>,
+    /// When each bit of the wall goes, once it does.
+    pub going: Handle<Image>,
 }
 
 const COMMON: &str = include_str!("shaders/common.wesl");
@@ -65,11 +72,17 @@ const COMMON: &str = include_str!("shaders/common.wesl");
 /// A shader with the shared part put in after its imports. Reads the source
 /// again from disk when ABOVE_MERCY_SHADERS names the folder, for quick turns.
 pub fn shader(name: &str, own: &'static str) -> Shader {
+    shader_with(name, own, &[])
+}
+
+/// The same, with more parts some shaders share.
+pub fn shader_with(name: &str, own: &'static str, parts: &[(&str, &'static str)]) -> Shader {
     let dir = std::env::var_os("ABOVE_MERCY_SHADERS").map(std::path::PathBuf::from);
     let read = |n: &str, built: &'static str| dir.as_ref().and_then(|d| std::fs::read_to_string(d.join(n)).ok()).unwrap_or_else(|| built.into());
     let (common, own) = (read("common.wesl", COMMON), read(name, own));
     let (imports, rest): (Vec<&str>, Vec<&str>) = own.lines().partition(|l| l.starts_with("import "));
-    Shader::from_wesl(format!("{}\n{common}\n{}", imports.join("\n"), rest.join("\n")), name.to_string())
+    let parts: Vec<String> = parts.iter().map(|(n, built)| read(n, built)).collect();
+    Shader::from_wesl(format!("{}\n{common}\n{}\n{}", imports.join("\n"), parts.join("\n"), rest.join("\n")), name.to_string())
 }
 
 pub const ROCK: Handle<Shader> = bevy::asset::uuid_handle!("6e0a1f0e-3a43-4c0a-9a0f-0d5d1f0c7a01");
@@ -86,6 +99,8 @@ pub struct RockMaterial {
     #[texture(4)]
     #[sampler(5)]
     pub sky: Handle<Image>,
+    #[texture(6)]
+    pub going: Handle<Image>,
 }
 
 impl Material for RockMaterial {
@@ -137,19 +152,26 @@ fn maps(mut commands: Commands, mut images: ResMut<Assets<Image>>, size: Res<Sca
     let (c, s) = load::scans(size.0);
     commands.insert_resource(Maps {
         sky: images.add(sky),
-        air_sun: images.add(load::raw(load::bytes("bake/air_sun.r8"), 208, 112, 192, TextureFormat::R8Unorm, 1)),
-        air_light: images.add(load::raw(load::bytes("bake/air_light.rgba16f"), 52, 28, 48, TextureFormat::Rgba16Float, 1)),
+        air_sun: images.add(load::raw(load::bytes("bake/air_sun.r8"), 424, 112, 192, TextureFormat::R8Unorm, 1)),
+        air_light: images.add(load::raw(load::bytes("bake/air_light.rgba16f"), 106, 28, 48, TextureFormat::Rgba16Float, 1)),
         above: images.add(load::raw(load::bytes("bake/above.rgba16f"), 1024, 1024, 1, TextureFormat::Rgba16Float, 1)),
         scan_color: images.add(c),
         scan_shape: images.add(s),
         grade: images.add(load::raw(load::bytes("bake/grade.lut"), 48, 48, 48, TextureFormat::Rgba16Float, 1)),
+        wall: images.add(crate::surfaces::photo("bake/dam_col.jpg")),
+        wall_light: images.add(load::raw(load::bytes("bake/dam_light.rgba"), 512, 256, 1, TextureFormat::Rgba8Unorm, 1)),
+        going: images.add(crate::breach::going()),
     });
 }
 
 fn canyon(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut rock: ResMut<Assets<RockMaterial>>, maps: Res<Maps>, env: Res<Env>) {
-    let mat = rock.add(RockMaterial { env: *env, scan_color: maps.scan_color.clone(), scan_shape: maps.scan_shape.clone(), sky: maps.sky.clone() });
-    for name in ["near", "mid", "far", "built"] {
+    let mat = rock.add(RockMaterial { env: *env, scan_color: maps.scan_color.clone(), scan_shape: maps.scan_shape.clone(), sky: maps.sky.clone(), going: maps.going.clone() });
+    for name in ["near", "mid", "far", "built", "valley"] {
         for mesh in load::meshes(name) {
+            // the valley floor under the town has its own shape
+            if name == "far" && under_town(&mesh) {
+                continue;
+            }
             let mut e = commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(mat.clone()), Transform::IDENTITY, NotShadowCaster, NotShadowReceiver));
             if name == "built" {
                 e.insert(NoFrustumCulling);
@@ -157,6 +179,16 @@ fn canyon(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut rock: Re
         }
     }
     commands.insert_resource(Looks { rock: mat });
+}
+
+/// Whether a stretch of the canyon is one `town_light.py` made again.
+fn under_town(mesh: &Mesh) -> bool {
+    let Some(bevy::mesh::VertexAttributeValues::Float32x3(p)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else { return false };
+    let mid = |k: usize| {
+        let (lo, hi) = p.iter().fold((f32::MAX, f32::MIN), |(lo, hi), q| (lo.min(q[k]), hi.max(q[k])));
+        (lo + hi) / 2.0
+    };
+    (768.0..1536.0).contains(&mid(0)) && (-384.0..384.0).contains(&mid(2))
 }
 
 /// Keeps the shaders' numbers up to date.

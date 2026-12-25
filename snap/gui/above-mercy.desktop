@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Above Mercy
+Comment=Hold a failing dam together from a jetpack.
+Exec=above-mercy
+Icon=${SNAP}/meta/gui/above-mercy.png
+Categories=Game;ActionGame;
+Keywords=dam;jetpack;flying;cracks;flood;
+StartupWMClass=above-mercy

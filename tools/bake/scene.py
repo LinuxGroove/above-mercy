@@ -7,6 +7,8 @@ sys.path.insert(0, "/root/dam")
 import S
 from S import *
 
+from tri import cut
+
 # albedo, roughness, metal, glow, detail (which scan breaks up the surface)
 LOOK = {
     "conc_plain": ((0.42, 0.385, 0.335), 0.85, 0, 0, 1),
@@ -19,26 +21,6 @@ LOOK = {
     "winlit": ((1.0, 0.66, 0.33), 0.2, 0, 1.6, 0),
     "roofph": ((0.20, 0.19, 0.18), 0.9, 0, 0, 1),
 }
-
-
-def cut(v, uv, longest):
-    """Halve the longest edges until none is longer than `longest`."""
-    v, uv = v.copy(), uv.copy()
-    for _ in range(24):
-        e = np.linalg.norm(v - np.roll(v, -1, 1), axis=2)
-        k = e.argmax(1)
-        big = e.max(1) > longest
-        if not big.any():
-            break
-        keep, kuv = v[~big], uv[~big]
-        q, quv, kb = v[big], uv[big], k[big]
-        i = np.arange(len(q))
-        a, b, c = q[i, kb], q[i, (kb + 1) % 3], q[i, (kb + 2) % 3]
-        ua, ub, uc = quv[i, kb], quv[i, (kb + 1) % 3], quv[i, (kb + 2) % 3]
-        m, um = (a + b) / 2, (ua + ub) / 2
-        v = np.concatenate([keep, np.stack([a, m, c], 1), np.stack([m, b, c], 1)])
-        uv = np.concatenate([kuv, np.stack([ua, um, uc], 1), np.stack([um, ub, uc], 1)])
-    return v, uv
 
 
 S.reset()

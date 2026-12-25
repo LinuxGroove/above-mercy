@@ -16,7 +16,7 @@ use bevy::render::view::{ExtractedView, ViewDepthStencilTexture, ViewTarget};
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use std::borrow::Cow;
 
-use crate::look::{Env, Maps, shader};
+use crate::look::{Env, Maps, shader_with};
 
 /// The air's grid: across, up and away.
 pub const GRID: UVec3 = UVec3::new(160, 90, 96);
@@ -89,7 +89,7 @@ pub fn storage(size: UVec3, format: TextureFormat) -> Image {
 pub fn plugin(app: &mut App) {
     {
         let mut shaders = app.world_mut().resource_mut::<Assets<Shader>>();
-        let _ = shaders.insert(&AIR, shader("air.wesl", include_str!("shaders/air.wesl")));
+        let _ = shaders.insert(&AIR, shader_with("air.wesl", include_str!("shaders/air.wesl"), &[("flood.wesl", crate::breach::FLOOD)]));
         let _ = shaders.insert(&GRADE, Shader::from_wesl(include_str!("shaders/grade.wesl"), "grade.wesl"));
     }
     app.insert_resource(EnvCopy { env: Env::default() })
@@ -219,8 +219,8 @@ fn pipelines(mut pipes: ResMut<Pipes>, cache: Res<PipelineCache>, full: Res<Full
             };
             let over = BlendState {
                 color: BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::SrcAlpha, operation: BlendOperation::Add },
-                // from here on, how much falling water covers it
-                alpha: BlendComponent { src_factor: BlendFactor::Zero, dst_factor: BlendFactor::Zero, operation: BlendOperation::Add },
+                // how much what's there moves by itself, which `smooth` asks
+                alpha: BlendComponent { src_factor: BlendFactor::Zero, dst_factor: BlendFactor::One, operation: BlendOperation::Add },
             };
             let a = make("air_apply", &pipes.apply_layout, AIR, vec!["APPLY".into()], Some(over));
             let g = make("grade", &pipes.grade_layout, GRADE, vec![], None);
