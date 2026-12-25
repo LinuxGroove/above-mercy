@@ -7,6 +7,7 @@ cd "$(dirname "$0")"
 out=../../assets/bake/
 python light.py "$1" "$out" "${2:-40}"
 python write.py "$1" "$out"
+python concrete.py "$out"
 python maps.py "$1" "$out"
 python town.py "$1/town.pkl"
 python trees.py "$1/trees.pkl" "$out"
