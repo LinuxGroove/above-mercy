@@ -405,6 +405,7 @@ fn first_pictures(time: Res<Time<Real>>, mut frames: Local<(u32, u32, f32)>, mut
         *back = 1;
     } else if *back > 0 {
         *back += 1;
+        info!("Back for {} pictures, the last in {:.1} s", *back - 1, time.delta_secs());
         if *back == 4 {
             info!("Drawing again");
             *back = 0;

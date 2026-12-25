@@ -29,11 +29,13 @@ struct Out {
     @builtin(position) clip: vec4<f32>,
     // where on its picture, strength, and which picture (none for haze)
     @location(0) q: vec4<f32>,
+    // its light from the sky and the air between, and from the sun
     @location(1) color: vec3<f32>,
     @location(2) @interpolate(flat) seed: vec2<f32>,
     @location(3) away: f32,
     // how much the light and dark in it shows: more up close
     @location(4) deep: f32,
+    @location(5) sun: vec3<f32>,
 };
 fn gauss(s: ptr<function, u32>) -> f32 {
     return (rnd(s) + rnd(s) + rnd(s) + rnd(s) - 2.0) * 1.7;
@@ -182,10 +184,11 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
     }
     var wide = (0.14 + 0.30 * rnd(&d) * rnd(&d)) * (0.6 + 0.6 * l.at.w) + 0.055 * a;
     var much = 0.95;
-    var layer = clamp(floor(a * 2.0 + rnd(&d) * 4.0 - 0.5), 0.0, 9.0);
+    // whole at first and torn later on, in two lots of ten, then loose drops
+    var layer = clamp(floor(a * 2.0 + rnd(&d) * 4.0 - 0.5), 0.0, 9.0) + 10.0 * floor(rnd(&d) * 1.99);
     if loose {
         wide = 0.30 + 0.4 * rnd(&d) + 0.12 * a;
-        layer = 10.0 + floor(rnd(&d) * 5.99);
+        layer = 20.0 + floor(rnd(&d) * 5.99);
         much = 0.9;
     }
     if hangs {
@@ -207,14 +210,14 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
         // what's thrown up comes apart into drops and drifts
         wide *= 0.7 + 0.25 * a;
         much *= 0.6 * exp(-a * 0.35);
-        if !hangs { layer = 10.0 + floor(rnd(&d) * 5.99); }
+        if !hangs { layer = 20.0 + floor(rnd(&d) * 5.99); }
         v *= 0.45;
     }
     if l.more.w > 3.5 && !hangs {
         // off the front it's finer, and torn into drops sooner
         wide *= 0.62;
         much *= 0.8 * exp(-a * 0.28);
-        if a > 0.7 + rnd(&d) { layer = 10.0 + floor(rnd(&d) * 5.99); }
+        if a > 0.7 + rnd(&d) { layer = 20.0 + floor(rnd(&d) * 5.99); }
         v *= 0.5;
     }
     if !hangs && !lake { much *= mix(1.0, 0.5, smoothstep(1.5, 5.5, a)); }
@@ -259,20 +262,24 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
     // white water gives back nearly all of it
     var lump = select(0.62 + 0.75 * smoothstep(-0.55, 0.65, rope), 0.95, hangs);
     if lake { lump = 0.50 + 0.62 * smoothstep(0.35, 0.85, bulk + 0.25 * (rnd(&d) - 0.5)); }
-    o.color = (env.sun_color.rgb * e * 1.9 + amb * 2.0 * (0.5 + 0.5 * exp(-od * 0.18)) * (1.0 - 0.3 * vis)) * lump;
+    // water keeps back a little of the red
+    let blue = vec3(0.90, 0.99, 1.07);
+    o.sun = env.sun_color.rgb * e * 2.1 * lump * blue;
+    o.color = amb * 2.0 * (0.5 + 0.5 * exp(-od * 0.18)) * (1.0 - 0.3 * vis) * lump * blue;
     // and the air between
     let uv = vec2(o.clip.x, -o.clip.y) / o.clip.w * 0.5 + 0.5;
     let z = dot(to, normalize(air.clip_to_dir[2].xyz));
     let sl = pow(saturate(z / air.far.x), 1.0 / 2.6);
     let f = textureSampleLevel(fog, smp, vec3(uv, sl - 0.5 / 96.0), 0.0);
     o.color = o.color * f.a + f.rgb;
+    o.sun *= f.a;
     return o;
 }
 
 @fragment
 fn fragment(i: Out) -> @location(0) vec4<f32> {
     var a = i.q.z;
-    var c = i.color;
+    var c = i.color + i.sun;
     if i.q.w < 0.0 {
         let r = saturate(1.0 - dot(i.q.xy, i.q.xy));
         let at = i.q.xy * vec2(1.0, i.seed.y) + i.seed.x * 97.0;
@@ -281,8 +288,10 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     } else {
         let w = textureSample(drops, drops_sampler, i.q.xy * 0.5 + 0.5, i32(i.q.w + 0.5));
         a *= w.r;
-        // light gets lost in the thick of it and gathers in the thin
-        c *= mix(0.50 + 0.72 * w.g, 0.30 + 0.98 * w.g, i.deep);
+        // lit as it was where it was simulated, more plainly up close
+        let lit = w.gb / max(w.r, 0.02);
+        let own = mix(0.45, 1.0, i.deep);
+        c = i.color * mix(1.0, 2.0 * lit.x, own) + i.sun * mix(1.0, 2.0 * lit.y, own);
     }
     // softened where it meets anything solid
     let z0 = textureLoad(depth, vec2<i32>(i.clip.xy), 0);

@@ -8,6 +8,8 @@ import bevy_pbr::render::mesh_view_bindings::view;
 @group(3) @binding(3) var sun_map: texture_3d<f32>;
 @group(3) @binding(4) var light_map: texture_3d<f32>;
 @group(3) @binding(5) var smp: sampler;
+@group(3) @binding(6) var foam: texture_2d<f32>;
+@group(3) @binding(7) var foam_sampler: sampler;
 
 struct In {
     // the fall: round the wall, and seconds since it went over. The floor:
@@ -120,7 +122,7 @@ fn rolling(z: f32, s: f32) -> Bit {
     o.p = c.p + c.n * d;
     o.p.y -= (1.0 - grown) * 30.0;
     let hollow = saturate(1.0 - q1 * 1.7) * 0.45 + saturate(1.0 - q2 * 1.6) * 0.40 + saturate(1.0 - q3 * 1.5) * 0.25;
-    o.foam = clamp(0.36 + s / 60.0 * 0.12 - hollow * 0.75 + mix(0.75, 1.1, run) * fbm3(vec3(z / 11.0, (s - t * 5.0) * 0.30 / 11.0, 4.0), 4) - 0.30 * run, -0.4, 1.2);
+    o.foam = clamp(0.36 + s / 60.0 * 0.12 - hollow * 0.75 + mix(0.75, 1.1, run) * fbm3(vec3(z / 11.0, (s - t * 5.0) * 0.30 / 11.0, 4.0), 4) - 0.66 * run, -0.6, 1.2);
     o.high = 1.0 - hollow;
     // where the lake is still landing it's its own water
     o.here = select(-1.0, min(c.p.x - 130.0, 20.0), t > 6.5);
@@ -163,21 +165,11 @@ fn vertex(v: In) -> Out {
     o.clip = view.clip_from_world * vec4(a.p, 1.0);
     return o;
 }
-// torn water close up: which way it leans and how high it stands
-fn torn(q: vec2<f32>, px: f32) -> vec3<f32> {
-    var s = vec3(0.0);
-    var f = 0.35;
-    var a = 1.0;
-    let bend = noise2(q * 0.21).yz * 0.9;
-    for (var k = 0; k < 6; k++) {
-        let n = noise2((q + bend) * f + f32(k) * 7.3);
-        let keep = 1.0 - smoothstep(0.15, 0.5, px * f);
-        // ridged, so it comes out as crests and threads rather than lumps
-        s += vec3((0.5 - abs(n.x)) * a, -sign(n.x) * n.yz * a * f) * keep;
-        f *= 2.03;
-        a *= 0.58;
-    }
-    return s;
+// a tile of froth `size` metres across: how much foam, which way it leans and
+// how high it stands
+fn froth(q: vec2<f32>, size: f32) -> vec4<f32> {
+    let f = textureSample(foam, foam_sampler, q / size);
+    return vec4(f.r, (f.gb * 2.0 - 1.0), f.a);
 }
 @fragment
 fn fragment(i: Out) -> @location(0) vec4<f32> {
@@ -193,19 +185,27 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     let edge = noise2(q * 0.35).x + 0.5 * noise2(q * 1.1).x;
     if i.h.y < edge * 3.0 + 0.4 { discard; }
     let px = max(length(dpdx(p)), length(dpdy(p)));
-    // drawn out along the fall
-    let r = torn(q * vec2(1.0, 0.42), px);
+    // drawn out along the fall, and always folding into itself: big curls,
+    // with smaller ones sliding over them
+    let l = q * vec2(1.0, select(0.55, 0.85, front || floor_));
+    let bend = noise2(l * 0.11 + t * 0.15).yz * 1.4;
+    let f1 = froth(l + bend, 23.0);
+    let f2 = froth(vec2(l.y, -l.x) + bend * 0.6 + vec2(t * 0.9, t * -0.6), 7.3);
+    let f3 = froth(l + f1.yz * 0.5 + vec2(t * -0.5, t * 0.8), 2.1);
+    let more = f1.x * 0.5 + f2.x * 0.32 + f3.x * 0.18;
+    let high = f1.w * 0.4 + f2.w * 0.36 + f3.w * 0.24;
+    let r = vec3(more, f1.yz * 0.7 + vec2(-f2.z, f2.y) * 0.75 + f3.yz * 0.6);
     var ng = normalize(i.n);
     if dot(ng, eye - p) < 0.0 && !floor_ { ng = -ng; }
     let up = select(vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), floor_ || (front && abs(ng.y) > 0.75));
     let tu = normalize(cross(up, ng));
     let tv = cross(ng, tu);
-    let k = i.q.z + (r.x - 0.55) * select(1.15, 2.4, front);
-    let white = smoothstep(0.05, 0.75, k);
+    let k = i.q.z + (r.x - 0.42) * select(1.5, 2.3, front);
+    let white = smoothstep(0.02, 0.62, k);
     var s: Surface;
     s.p = p;
     s.ng = ng;
-    s.n = normalize(ng - (tu * r.y + tv * r.z * 0.42) * mix(0.10, select(0.62, 1.05, front), white));
+    s.n = normalize(ng - (tu * r.y + tv * r.z) * mix(0.12, 0.62, white));
     s.albedo = mix(vec3(0.030, 0.056, 0.046), vec3(0.78, 0.775, 0.75), white);
     s.rough = mix(0.10, 0.70, white);
     if front {
@@ -221,7 +221,7 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     s.ao = 0.8;
     s.bent = normalize(ng + vec3(0.0, 0.6, 0.0));
     // the troughs between billows see less of the sky
-    let trough = mix(0.42, 1.0, smoothstep(0.0, 0.65, i.h.x)) * mix(0.55, 1.0, smoothstep(0.15, 0.9, r.x));
+    let trough = mix(0.42, 1.0, smoothstep(0.0, 0.65, i.h.x)) * mix(0.40, 1.0, smoothstep(0.30, 0.66, high));
     s.hollow = mix(1.0, trough, 0.4 + 0.6 * white);
     var c = shade(env, sky, sky_sampler, s, eye);
     // foam is lit through as well as on

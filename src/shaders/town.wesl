@@ -234,16 +234,40 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
         let ba = select(back.x, back.z, abs(ng.x) > 0.6);
         let things = fbm(vec3(ba * 1.3, back.y * 1.1, dice * 77.0));
         let shelf = smoothstep(0.42, 0.5, fract(back.y / 0.52 + 0.1)) * step(0.5, noise3(vec3(ba * 5.0, floor(back.y / 0.52), dice * 9.0)));
-        // blinds and drapes just behind the glass
-        let drape = select(smoothstep(0.35, 0.5, abs(fract(along * 0.5 + dice) - 0.5)) * 0.8, 0.0, kind == 8);
-        let fold = 0.75 + 0.25 * sin(along * 46.0);
+        // what hangs just behind the glass: drapes drawn to the sides, a shade
+        // part of the way down, or slatted blinds, and some have nothing
+        let sort = floor(fract(dice * 37.0) * 4.0);
+        let from_top = fract(p.y / 2.9 + dice);
+        var hung = 0.0;
+        var cloth = vec3(0.36, 0.33, 0.27);
+        var fold = 1.0;
+        if kind == 6 {
+            if sort < 1.0 {
+                hung = smoothstep(0.24, 0.30, abs(fract(along * 0.62 + dice) - 0.5));
+                fold = 0.62 + 0.38 * sin(along * 41.0 + sin(p.y * 1.7) * 0.8);
+                cloth = mix(vec3(0.40, 0.37, 0.31), vec3(0.24, 0.10, 0.08), step(0.6, fract(dice * 91.0)));
+            } else if sort < 2.0 {
+                hung = step(0.35 + 0.4 * fract(dice * 53.0), from_top);
+                cloth = vec3(0.44, 0.40, 0.31);
+            } else if sort < 3.0 {
+                let slat = fract(p.y / 0.05);
+                hung = mix(0.62, smoothstep(0.22, 0.34, slat), 1.0 - smoothstep(0.008, 0.03, px));
+                fold = 0.65 + 0.5 * slat;
+                cloth = vec3(0.42, 0.41, 0.38);
+            }
+        }
         if lit {
             let warm = select(vec3(1.0, 0.62, 0.30) * 2.0, vec3(1.0, 0.60, 0.27) * 3.2, kind == 8);
-            glow = warm * mix((0.25 + 0.9 * things) * mix(1.0, 0.35, shelf), 0.9 * fold, drape);
+            glow = warm * mix((0.25 + 0.9 * things) * mix(1.0, 0.35, shelf), 0.8 * fold, hung);
         } else {
-            c = mix(c * (0.5 + things), vec3(0.30, 0.27, 0.22) * fold, drape * 0.55);
+            // the room's own floor and back wall, lost in its shade
+            c = mix(c * (0.5 + things) + vec3(0.030, 0.026, 0.021) * smoothstep(0.35, 0.75, things), cloth * fold, hung * 0.8);
         }
-        n = normalize(ng + (side * noise2(vec2(along, p.y) * 0.8).x + up * noise2(vec2(along, p.y) * 0.8 + 7.0).x) * 0.02);
+        // no two panes sit quite alike, and old glass has a wave in it, so
+        // each gives back its own bit of the sky
+        let pane = hash2(floor(vec2(along / 0.55, p.y / 0.95)) + dice * 17.0);
+        let wave = vec2(noise2(vec2(along, p.y) * 1.3).x, noise2(vec2(along, p.y) * 1.3 + 7.0).x);
+        n = normalize(ng + (side * (pane.x * 0.022 + wave.x * 0.018) + up * (pane.y * 0.03 + wave.y * 0.018)) * select(1.0, 0.4, kind == 8));
         s.rough = 0.05;
     } else if kind == 9 {
         let uv = p.xz;

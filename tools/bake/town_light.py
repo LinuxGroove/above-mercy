@@ -168,6 +168,19 @@ if __name__ == "__main__":
     tv, tn, tc, tp, flatn = tv[g], tn[g], tc[g], tp[g], (flatn / np.maximum(area, 1e-12)[:, None])[g]
     turned = L.outward([("town", 0, tv, tc)], P, np.concatenate(F))[0][2]
     flip = (turned[:, 0] != tv[:, 0]).any(1)
+    # most things were made the right way round, and only look better turned
+    # where they stand against the shop next door: those stay as they came.
+    # The rest go wall by wall
+    which = np.concatenate([np.full(len(o[2]), k) for k, o in enumerate(objs)])[g]
+    plane = np.column_stack([which, np.round(flatn * 50), np.round((flatn * tv[:, 0]).sum(1) * 50)]).astype(np.int64)
+    _, wall = np.unique(plane, axis=0, return_inverse=True)
+    wall = wall.ravel()
+    sound = np.bincount(which, area[g] * flip) < 0.4 * np.bincount(which, area[g])
+    most = np.bincount(wall, area[g] * flip) > 0.5 * np.bincount(wall, area[g])
+    wrong = (most[wall] & ~sound[which]) != flip
+    print("turned back", wrong.sum())
+    flip ^= wrong
+    turned[wrong] = turned[wrong][:, ::-1]
     # cloth is seen from both sides, so it's all left the one way round
     cloth = np.concatenate([np.full(len(o[2]), o[0] == "banner") for o in objs])[g]
     flip &= ~cloth
@@ -177,6 +190,12 @@ if __name__ == "__main__":
     tn[flip] = tn[flip][:, ::-1]
     # each corner's own facing, the right way out
     tn *= np.sign((tn * flatn[:, None]).sum(2, keepdims=True) + 1e-9)
+    # plain boxes came rounded off at their corners: flat walls are flat
+    bent = np.zeros(wall.max() + 1)
+    np.maximum.at(bent, wall, (1 - (tn * flatn[:, None]).sum(2)).max(1))
+    square = bent[wall] > 0.29
+    print("made flat", square.sum())
+    tn[square] = flatn[square][:, None]
     v, n = tv.reshape(-1, 3), tn.reshape(-1, 3)
     key = np.concatenate([np.round(v * 250), np.round(n * 40), np.repeat(np.round(tc * 200), 3, 0), np.repeat(tp, 3)[:, None]], 1).astype(np.int32)
     key = np.ascontiguousarray(key).view(np.dtype((np.void, key.dtype.itemsize * key.shape[1]))).ravel()

@@ -86,22 +86,27 @@ if __name__ == "__main__":
         FC.append(m["f"] + at)
         at += len(m["p"])
     P1, N1, K1 = [np.concatenate(a).astype(np.float32) for a in (PS, NS, KS)]
+    del PS, NS, KS
     print(len(placed), "pieces", len(P1), "corners", round(time.time() - t0), flush=True)
     SC = rs.EmbreeScene()
     TriangleMesh(SC, np.concatenate([P0, P1]).astype(np.float32), np.concatenate([F0, *FC]).astype(np.int32))
-    light.SC, light.F = SC, np.concatenate([F0, *FC])
+    light.SC, light.F = SC, np.concatenate([F0, *FC]).astype(np.int32)
+    del FC
 
     # the made rock near any of it needs its light again
     close = np.zeros(len(P0), bool)
     where = cKDTree(np.array([c["at"] for c in placed]))
-    rock = [g for g in groups if g[0] == "rock" and g[4] <= 2.0]
-    for _, a, b, _, _ in rock:
-        close[a:b] = where.query(P0[a:b])[0] < 45
+    # (the valley's are far bigger, and throw their shade further)
+    wide = np.array([45.0 * max(1.0, c["size"] / 3.6) for c in placed])
+    for _, a, b, _, _ in [g for g in groups if g[0] == "rock"]:
+        far, i = where.query(P0[a:b])
+        close[a:b] = far < wide[i]
     again = np.where(close)[0]
     P = np.concatenate([P1, P0[again]]).astype(np.float32)
     N = np.concatenate([N1, d["allN"][again]]).astype(np.float32)
-    C = np.concatenate([K1, d["C"][again, :3]])
+    C = np.concatenate([K1, d["C"][again, :3]]).astype(np.float32)
     n1 = len(P1)
+    del N1, K1
     light.P, light.N = P, N
 
     def every(fn, jobs):
@@ -112,7 +117,8 @@ if __name__ == "__main__":
     print("sun", V[:n1].mean(), V[n1:].mean(), len(again), round(time.time() - t0), flush=True)
     E = V[:, None] * np.maximum(N @ SUN, 0)[:, None] * SUNC
     I = np.tile(np.array([3.0, 3.4, 4.2], np.float32), (len(P), 1))
-    RAD = np.concatenate([RAD0, np.zeros_like(P1)]).astype(np.float32)
+    RAD = np.concatenate([RAD0.astype(np.float32), np.zeros_like(P1)])
+    del RAD0, P1
     for m in (8, RAYS):
         now = (C / np.pi * (E + I)).astype(np.float32)
         RAD[len(P0) :], RAD[again] = now[:n1], now[n1:]
@@ -158,6 +164,9 @@ if __name__ == "__main__":
     b = turn(q[:, 4:7] / (np.linalg.norm(q[:, 4:7], axis=1, keepdims=True) + 1e-9))
     byte = lambda a: np.round(np.clip(a, 0, 1) * 255).astype(np.uint8)
     lit = np.concatenate([byte(np.sqrt(q[:, :3] / 32)), byte(q[:, 3:4]), byte(q[:, 7:8]), byte(b * 0.5 + 0.5)], 1)
+    # finer than anyone could see, and it packs far smaller for it
+    few = np.array([3, 3, 3, 4, 8, 12, 12, 12])
+    lit = np.minimum(np.round(lit / few) * few, 255).astype(np.uint8)
     raw += [struct.pack("<I", len(lit)), lit.T.tobytes()]
     raw = b"".join(raw)
     c = zstandard.ZstdCompressor(level=12, threads=4).compress(raw)

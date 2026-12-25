@@ -7,6 +7,7 @@
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
+use bevy::image::ImageAddressMode;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::mesh::{Indices, MeshVertexAttribute, MeshVertexBufferLayoutRef, PrimitiveTopology, VertexFormat};
 use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
@@ -180,6 +181,9 @@ struct TorrentMaterial {
     sun: Handle<Image>,
     #[texture(4, dimension = "3d")]
     light: Handle<Image>,
+    #[texture(6)]
+    #[sampler(7)]
+    foam: Handle<Image>,
 }
 
 fn only(d: &mut RenderPipelineDescriptor, layout: &MeshVertexBufferLayoutRef, with: &[MeshVertexAttribute]) -> Result<(), SpecializedMeshPipelineError> {
@@ -373,10 +377,15 @@ pub fn plugin(app: &mut App) {
     app.add_systems(Startup, build).add_systems(Update, watch);
 }
 
-fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut rubble: ResMut<Assets<RubbleMaterial>>, mut torrent: ResMut<Assets<TorrentMaterial>>, maps: Res<Maps>, env: Res<Env>) {
+fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut rubble: ResMut<Assets<RubbleMaterial>>, mut torrent: ResMut<Assets<TorrentMaterial>>, mut images: ResMut<Assets<Image>>, maps: Res<Maps>, env: Res<Env>) {
     let (sky, sun, light) = (maps.sky.clone(), maps.air_sun.clone(), maps.air_light.clone());
     let r = rubble.add(RubbleMaterial { env: *env, sky: sky.clone(), scan_color: maps.scan_color.clone(), scan_shape: maps.scan_shape.clone(), sun: sun.clone(), light: light.clone(), wall: maps.wall.clone(), wall_light: maps.wall_light.clone() });
-    let t = torrent.add(TorrentMaterial { env: *env, sky, sun, light });
+    // froth, from tools/bake/foam.py
+    const FOAM: usize = 1024;
+    let (froth, n) = load::mips(load::bytes("bake/foam.rgba8"), FOAM, FOAM, false);
+    let mut foam = load::raw(froth, FOAM as u32, FOAM as u32, 1, TextureFormat::Rgba8Unorm, n);
+    foam.sampler = load::sampler(ImageAddressMode::Repeat, ImageAddressMode::Repeat, 8);
+    let t = torrent.add(TorrentMaterial { env: *env, sky, sun, light, foam: images.add(foam) });
     let still = || (NoFrustumCulling, NotShadowCaster, NotShadowReceiver, Waits, Visibility::Inherited);
     for m in [blocks(), section()] {
         commands.spawn((Mesh3d(meshes.add(m)), MeshMaterial3d(r.clone()), still()));

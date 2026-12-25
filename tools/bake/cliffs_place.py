@@ -110,73 +110,81 @@ if __name__ == "__main__":
     print("seen", (seen > 0).mean().round(3), round(time.time() - t0), flush=True)
     tree = cKDTree(p)
 
-    # the walls
-    def facing(q, r):
+    def facing(tree, n, q, r):
         i = tree.query_ball_point(q, r)
         v = n[i].sum(0)
         return v / np.linalg.norm(v)
 
+    def cover(p, n, want, tree, names, bigger, most, rest):
+        """Sets cliffs over what's wanted of the made rock until only `rest`
+        of it still shows."""
+        left = want.copy()
+        total = left.sum()
+        odds = np.array([WALLS[k][0] for k in names])
+        placed, tries = [], 0
+        ids = np.where(want)[0]
+        while left.sum() > rest * total and tries < most:
+            tries += 1
+            live = ids[left[ids]]
+            i = live[rng.integers(len(live))]
+            name = names[rng.choice(len(names), p=odds / odds.sum())]
+            _, a, b = WALLS[name]
+            size = a + (b - a) * rng.random() ** 1.4
+            if tries > most * 0.55:
+                size = a * rng.uniform(0.7, 1.1)
+            size *= bigger
+            m = bare[name]
+            half = np.abs(m["p"][:, [0, 2]]).max(0) * size
+            out = facing(tree, n, p[i], 0.55 * half.max())
+            if out[2] > 0.80 or out[2] < -0.5:
+                left[i] = False
+                continue
+            best = None
+            for _ in range(5):
+                R = frame(out, rng.normal(0, 0.12) + (np.pi if rng.random() < 0.4 else 0), rng.normal(0, 0.25))
+                q = m["p"] * size @ R.T + p[i]
+                y = R[:, 1]
+                # how deep inside the made rock each corner would be
+                up = 40 * bigger
+                s = up - ray(q + y * up, np.tile(-y, (len(q), 1)))
+                s = np.where(s < -1.5 * up, -1.5 * up, s) / bigger
+                edge = rims[name] & (m["p"][:, 1] < 0.6 * m["p"][:, 1].max())
+                push = np.percentile(s[edge], 24)
+                shown = (s < push) & (m["n"][:, 1] > 0)
+                hang = np.maximum(push - s[edge], 0).mean()
+                score = shown.sum() / (m["n"][:, 1] > 0).sum() - 0.06 * hang - max(push, 0) * 0.02
+                if best is None or score > best[0]:
+                    best = (score, R, push)
+            score, R, push = best
+            if score < 0.30 or push < -9:
+                left[i] = tries % 2 > 0
+                continue
+            at = p[i] + R[:, 1] * push * bigger
+            # what of the made rock this hides
+            j = np.array(tree.query_ball_point(p[i], half.max() * 1.3))
+            g = (p[j] - at) @ R / size
+            ext = np.abs(m["p"]).max(0)
+            in_ = (np.abs(g[:, 0]) < ext[0] * 0.86) & (np.abs(g[:, 2]) < ext[2] * 0.86) & (g[:, 1] < ext[1] * 1.1) & (g[:, 1] > -ext[1] * 1.2)
+            if left[j[in_]].sum() < 0.30 * want[j[in_]].sum():
+                continue
+            left[j[in_]] = False
+            left[i] = False
+            placed.append(dict(name=name, at=at, R=R, size=size))
+        placed = settle(placed, models, SC, way)
+        print("walls", len(placed), "covered", round(1 - left.sum() / max(total, 1), 3), "tries", tries, round(time.time() - t0), flush=True)
+        return placed
+
+    # the walls
     steep = np.abs(n[:, 2]) < 0.80
     dry = np.where(p[:, 0] < 4, p[:, 2] > 199, p[:, 2] > -9)
     # not over the road, the towers or the powerhouse
     clear = ~((np.abs(np.hypot(260 - p[:, 0], p[:, 1]) - 252) < 9) & (np.abs(p[:, 2] - 210) < 9) & (p[:, 0] < 170))
     want = (seen >= 3) & (closest < 135) & (p[:, 0] < 330) & (p[:, 0] > -60) & steep & dry & clear
-    left = want.copy()
-    total = left.sum()
     models = {k: load(CLIFFS, k) for k in (*WALLS, *STONES)}
     bare = {k: dict(zip("pnf", (q["p2"], q["n2"], q["f2"]))) for k in WALLS for q in [np.load(f"{CLIFFS}/{k}.npz")]}
     rims = {k: rim(bare[k]) for k in WALLS}
-    names, odds = list(WALLS), np.array([v[0] for v in WALLS.values()])
-    placed, tries = [], 0
-    ids = np.where(want)[0]
-    while left.sum() > 0.12 * total and tries < 3600:
-        tries += 1
-        live = ids[left[ids]]
-        i = live[rng.integers(len(live))]
-        name = names[rng.choice(len(names), p=odds / odds.sum())]
-        _, a, b = WALLS[name]
-        size = a + (b - a) * rng.random() ** 1.4
-        if tries > 2000:
-            size = a * rng.uniform(0.7, 1.1)
-        m = bare[name]
-        half = np.abs(m["p"][:, [0, 2]]).max(0) * size
-        out = facing(p[i], 0.55 * half.max())
-        if out[2] > 0.80 or out[2] < -0.5:
-            left[i] = False
-            continue
-        best = None
-        for _ in range(5):
-            R = frame(out, rng.normal(0, 0.12) + (np.pi if rng.random() < 0.4 else 0), rng.normal(0, 0.25))
-            q = m["p"] * size @ R.T + p[i]
-            y = R[:, 1]
-            # how deep inside the made rock each corner would be
-            s = 40 - ray(q + y * 40, np.tile(-y, (len(q), 1)))
-            s = np.where(s < -60, -60, s)
-            edge = rims[name] & (m["p"][:, 1] < 0.6 * m["p"][:, 1].max())
-            push = np.percentile(s[edge], 24)
-            shown = (s < push) & (m["n"][:, 1] > 0)
-            hang = np.maximum(push - s[edge], 0).mean()
-            score = shown.sum() / (m["n"][:, 1] > 0).sum() - 0.06 * hang - max(push, 0) * 0.02
-            if best is None or score > best[0]:
-                best = (score, R, push, q, shown, hang)
-        score, R, push, q, shown, hang = best
-        if score < 0.30 or push < -9:
-            left[i] = tries % 2 > 0
-            continue
-        at = p[i] + R[:, 1] * push
-        # what of the made rock this hides
-        j = np.array(tree.query_ball_point(p[i], half.max() * 1.3))
-        g = (p[j] - at) @ R / size
-        ext = np.abs(m["p"]).max(0)
-        in_ = (np.abs(g[:, 0]) < ext[0] * 0.86) & (np.abs(g[:, 2]) < ext[2] * 0.86) & (g[:, 1] < ext[1] * 1.1) & (g[:, 1] > -ext[1] * 1.2)
-        if left[j[in_]].sum() < 0.30 * want[j[in_]].sum():
-            continue
-        left[j[in_]] = False
-        left[i] = False
-        placed.append(dict(name=name, at=at, R=R, size=size))
-    placed = settle(placed, models, SC, way)
+    placed = cover(p, n, want, tree, list(WALLS), 1.0, 3600, 0.12)
     walls = len(placed)
-    print("walls", walls, "covered", round(1 - left.sum() / total, 3), "tries", tries, round(time.time() - t0), flush=True)
 
     # stones on the slopes and by the river, thickest at the foot of things
     flat = (seen >= 2) & (closest < 170) & (n[:, 2] > 0.72) & dry & clear & (np.hypot(p[:, 0] - 120, p[:, 1]) < 420)
@@ -202,10 +210,32 @@ if __name__ == "__main__":
             placed.append(dict(name=name, at=at, R=R, size=size))
     placed = settle(placed, models, SC, way)
     print("stones", len(placed) - walls, round(time.time() - t0), flush=True)
-    # each takes after the rock it's in
     for c in placed:
-        j = tree.query(c["at"] + c["R"][:, 1] * 2, k=60)[1]
-        c["tint"] = d["C"][near[j], :3].mean(0)
+        c["tint"] = d["C"][near[tree.query(c["at"] + c["R"][:, 1] * 2, k=60)[1]], :3].mean(0)
+
+    # the valley's own walls, behind and beside Mercy, only ever seen from
+    # the town: fewer and far bigger, and none of the round stones, which
+    # look like pebbles when they're made that big
+    rock = np.concatenate([np.arange(a, b) for name, a, b, _, _ in groups if name == "rock"])
+    q = P[rock]
+    rock = rock[(q[:, 0] > 325) & (q[:, 0] < 1750) & (np.abs(q[:, 1]) < 700)]
+    p, n = P[rock], d["N"][rock]
+    seen = np.zeros(len(p), int)
+    o = p + n * 1.5
+    for _ in range(40):
+        e = rng.uniform([880, -60, 5], [1460, 180, 130])
+        v = e - o
+        far = np.linalg.norm(v, axis=1)
+        k = np.where((v * n).sum(1) > 0)[0]
+        h = ray(o[k], v[k] / far[k][:, None])
+        seen[k[h > far[k] - 3]] += 1
+    want = (seen >= 3) & (np.abs(n[:, 2]) < 0.72) & (p[:, 2] > 4)
+    print("valley", want.sum(), "of", len(p), flush=True)
+    tree = cKDTree(p)
+    more = cover(p, n, want, tree, ["mountainside"], 2.8, 1100, 0.10)
+    for c in more:
+        c["tint"] = d["C"][rock[tree.query(c["at"] + c["R"][:, 1] * 6, k=60)[1]], :3].mean(0)
+    placed += more
     pickle.dump(placed, open(WORK + "/cliffs.pkl", "wb"))
     from collections import Counter
 
