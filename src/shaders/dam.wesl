@@ -75,8 +75,8 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     let s2 = textureSample(scan_shape, scan_sampler, q2, 1);
     let k1 = dot(d1 * d1, vec3(0.6667));
     let k2 = dot(d2 * d2, vec3(0.6667));
-    c *= mix(1.0, k1, 0.45) * mix(1.0, k2, 0.4);
-    g -= (s1.xy * 2.0 - 1.0) * vec2(1.0, 1.0) * 0.30 + (s2.xy * 2.0 - 1.0) * 0.22;
+    c *= mix(1.0, k1, 0.35) * mix(1.0, k2, 0.3);
+    g -= (s1.xy * 2.0 - 1.0) * vec2(1.0, 1.0) * 0.16 + (s2.xy * 2.0 - 1.0) * 0.12;
     var hollow = mix(0.86, 1.0, s2.z);
 
     // ---- what's gone wrong
@@ -90,21 +90,32 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     // the map is coarse; its edge is broken up finer than it can hold
     away += (wander.x * 0.16 + fine * 0.05) * smoothstep(0.0, 0.05, wide);
     let px = max(fwidth(m.x), fwidth(m.y));
-    let crack = (1.0 - smoothstep(wide * 0.5 - px, wide * 0.5 + px, away)) * smoothstep(0.004, 0.02, wide) * saturate(wide / px + 0.15);
+    let crack = (1.0 - smoothstep(wide * 0.5 - px * 0.7, wide * 0.5 + px * 0.7, away)) * smoothstep(0.004, 0.02, wide) * saturate(wide * 1.6 / px + 0.22);
     let chipped = (1.0 - smoothstep(wide * 0.9, wide * 0.9 + 0.25 + wide, away + fine * 0.3)) * smoothstep(0.03, 0.15, wide);
     c = mix(c, vec3(0.50, 0.47, 0.42) * (0.75 + fine * 0.6), chipped * 0.55);
     g += normalize(vec2(dpdx(away) , dpdy(away)) + 1e-6) * chipped * 0.0;
     hollow *= 1.0 - chipped * 0.25;
     // water: dark where it soaks in, bright where it runs in sheets
-    let run = vec2(m.x * 1.3 + fbm2(vec2(m.x * 0.8, m.y * 0.03), 2) * 1.5, m.y * 0.10 + env.sun.w * 0.9);
-    let sheet = fbm2(vec2(run.x * 1.8, run.y * 1.7), 4) + 0.5 * fbm2(vec2(run.x * 5.0, run.y * 3.0 + env.sun.w * 0.8), 3);
-    let wet = smoothstep(0.10, 0.55, wet0 * (1.0 + 0.9 * fbm2(vec2(m.x * 1.1, m.y * 0.02), 3)));
-    let foam = smoothstep(0.10, 0.42, sheet * 1.2 + wet0 * 0.62 - 0.42) * smoothstep(0.35, 0.85, wet0);
-    c *= 1.0 - wet * vec3(0.52, 0.51, 0.47);
-    rough = mix(rough, 0.16, wet * 0.9);
-    g = mix(g, g * 0.55 + vec2(dpdx(sheet), dpdy(sheet)) * 0.0 + vec2(sheet * 0.35, 0.0), wet);
-    c = mix(c, vec3(0.82, 0.85, 0.87), foam * 0.8);
-    rough = mix(rough, 0.55, foam);
+    let bend = fbm2(vec2(m.x * 0.35, m.y * 0.018), 2) * 2.2;
+    let down = m.y + env.sun.w * 7.0;
+    let r1 = noise2(vec2((m.x + bend) * 0.9, down * 0.030));
+    let r2 = noise2(vec2((m.x + bend) * 2.7, down * 0.055 + 3.0));
+    let r3 = noise2(vec2((m.x + bend) * 7.5, down * 0.16 + 7.0));
+    let r4 = noise2(vec2((m.x + bend) * 19.0, down * 0.45 + 11.0));
+    // the finest runs only where the picture can hold them
+    let f3 = 1.0 - smoothstep(0.05, 0.13, px);
+    let f4 = 1.0 - smoothstep(0.02, 0.05, px);
+    let sheet = r1.x * 0.9 + r2.x * 0.7 + r3.x * 0.5 * f3 + r4.x * 0.35 * f4;
+    let wet = smoothstep(0.08, 0.50, wet0 * (1.0 + 0.8 * r1.x + 0.6 * noise2(vec2(m.x * 1.4, m.y * 0.012)).x));
+    let foam = smoothstep(0.20, 0.75, sheet * 1.1 + wet0 * 1.25 - 0.55) * smoothstep(0.25, 0.8, wet0);
+    c *= 1.0 - wet * vec3(0.55, 0.54, 0.50);
+    rough = mix(rough, 0.24 - 0.10 * f4, wet * 0.9);
+    let lean = r1.y * 0.9 * 0.05 + r2.y * 2.7 * 0.022 + r3.y * 7.5 * 0.010 * f3 + r4.y * 19.0 * 0.005 * f4;
+    g = mix(g, g * 0.45 + vec2(lean, 0.0), wet);
+    c = mix(c, vec3(0.80, 0.83, 0.85), foam * 0.75);
+    rough = mix(rough, 0.6, foam);
+    // the grime and damp that gather round a crack
+    c *= 1.0 - 0.45 * exp(-away * 2.2) * smoothstep(0.01, 0.12, wide);
     // the crack itself
     c *= 1.0 - 0.97 * crack;
     hollow *= 1.0 - 0.9 * crack;

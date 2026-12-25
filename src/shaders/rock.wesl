@@ -97,7 +97,7 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     let p = i.p;
     let dx = dpdx(p);
     let dy = dpdy(p);
-    var w = pow(abs(ng), vec3(6.0));
+    var w = pow(abs(ng), vec3(10.0));
     w /= w.x + w.y + w.z;
     let dist = length(view.world_position.xyz - p);
     var base = i.color.rgb * i.color.rgb;
@@ -111,26 +111,34 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     var hollow = 1.0;
     let kind = i32(i.aux.w * 8.0 + 0.5);
     if kind == 0 && i.aux.x > 0.7 {
-        // rock: one scan at its own size, one blown up to fill in between it
-        // and the shape, both told apart by where they are
+        // rock: a scan at its own size, one blown up to break the shape into
+        // slabs, and one between them, each told apart by where it is
         let which = noise3(p / 19.0);
         let la = select(0, 1, which > 0.5);
-        let a = wrap(p + vec3(3.1, 7.7, 1.3), ng, w, la, 3.4, dx, dy);
-        let b = wrap(p.zyx * vec3(1.0, 1.0, -1.0), ng.zyx, w.zyx, 2, 17.0, dx.zyx * vec3(1.0, 1.0, -1.0), dy.zyx * vec3(1.0, 1.0, -1.0));
+        let a = wrap(p + vec3(3.1, 7.7, 1.3), ng, w, la, 3.1, dx, dy);
+        let b = wrap(p.zyx * vec3(1.0, 1.0, -1.0), ng.zyx, w.zyx, 2, 12.5, dx.zyx * vec3(1.0, 1.0, -1.0), dy.zyx * vec3(1.0, 1.0, -1.0));
+        let e = wrap(p + vec3(11.0, 4.0, 23.0), ng, w, 6, 43.0, dx, dy);
         let bn = vec3(-b.n.z, b.n.y, b.n.x);
-        var c = a.color * b.color * 4.0;
-        var dn = a.n * 0.9 + bn * 1.25;
-        hollow = mix(1.0, smoothstep(-0.05, 0.55, a.height) , 0.65) * mix(1.0, smoothstep(0.0, 0.6, b.height), 0.7);
+        // the scans' own colours are only hinted at, so no one hue runs riot
+        let ka = mix(vec3(dot(a.color, vec3(0.3333))), a.color, 0.45) * 2.0;
+        let kb = mix(vec3(dot(b.color, vec3(0.3333))), b.color, 0.35) * 2.0;
+        let ke = mix(vec3(dot(e.color, vec3(0.3333))), e.color, 0.35) * 2.0;
+        var c = ka * kb * mix(vec3(1.0), ke, 0.75);
+        var dn = a.n * 0.95 + bn * 1.35 + e.n * 1.25;
+        hollow = mix(1.0, smoothstep(-0.05, 0.55, a.height), 0.7) * mix(1.0, smoothstep(0.0, 0.6, b.height), 0.75) * mix(1.0, smoothstep(0.05, 0.55, e.height), 0.6);
+        // and the rock's own: a tired red brown, whatever the beds say
+        let mid = dot(base, vec3(0.3, 0.5, 0.2));
+        base = mix(base, mid * vec3(1.26, 0.95, 0.72), 0.45) * 0.80;
         if soil > 0.02 {
-            let g = wrap(p, ng, w, 3, 9.0, dx, dy);
-            let g2 = wrap(p, ng, w, 4, 41.0, dx, dy);
+            let g = wrap(p, ng, w, 3, 7.0, dx, dy);
+            let g2 = wrap(p, ng, w, 4, 31.0, dx, dy);
             // soil settles in the hollows first
-            let k = smoothstep(0.35, 0.65, soil + (0.5 - a.height) * 0.5 + (0.5 - b.height) * 0.4);
+            let k = smoothstep(0.40, 0.62, soil + (0.5 - a.height) * 0.6 + (0.5 - b.height) * 0.6 + (0.5 - e.height) * 0.3);
             c = mix(c, g.color * g2.color * 4.0, k);
-            dn = mix(dn, g.n * 0.9 + g2.n * 0.7, k);
-            hollow = mix(hollow, mix(0.55, 1.0, smoothstep(0.1, 0.5, g.height)), k);
+            dn = mix(dn, g.n * 1.0 + g2.n * 0.9, k);
+            hollow = mix(hollow, mix(0.45, 1.0, smoothstep(0.1, 0.5, g.height)), k);
         }
-        base *= pow(max(c, vec3(0.0)), vec3(1.15));
+        base *= pow(max(c, vec3(0.0)), vec3(1.1));
         n = normalize(ng + dn);
         s.rough = 0.88;
     } else if kind == 1 {

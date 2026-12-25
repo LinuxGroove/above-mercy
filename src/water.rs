@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use bevy::render::extract_component::{ComponentUniforms, DynamicUniformIndex};
 use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
 use bevy::render::render_asset::RenderAssets;
-use bevy::render::render_resource::binding_types::{sampler, storage_buffer_read_only, texture_3d, texture_depth_2d, texture_storage_3d, uniform_buffer};
+use bevy::render::render_resource::binding_types::{sampler, storage_buffer_read_only, texture_2d_array, texture_3d, texture_depth_2d, texture_storage_3d, uniform_buffer};
 use bevy::render::render_resource::*;
 use bevy::render::renderer::{RenderContext, RenderDevice, RenderQueue, ViewQuery};
 use bevy::render::texture::GpuImage;
@@ -60,7 +60,12 @@ pub struct Spray {
 
 #[derive(Resource, Clone, ExtractResource)]
 #[extract_app(RenderApp)]
-struct Next(Handle<Image>);
+struct Own {
+    /// Where the mist's next step is written.
+    next: Handle<Image>,
+    /// The pictures of torn water.
+    drops: Handle<Image>,
+}
 
 pub fn plugin(app: &mut App) {
     {
@@ -75,7 +80,7 @@ pub fn plugin(app: &mut App) {
         let _ = shaders.insert(&SPRAY, s);
     }
     app.init_resource::<Jets>()
-        .add_plugins((ExtractResourcePlugin::<Jets>::default(), ExtractResourcePlugin::<Next>::default()))
+        .add_plugins((ExtractResourcePlugin::<Jets>::default(), ExtractResourcePlugin::<Own>::default()))
         .add_systems(Startup, setup)
         .add_systems(PostUpdate, gather);
     let Some(render) = app.get_sub_app_mut(RenderApp) else { return };
@@ -88,7 +93,22 @@ pub fn plugin(app: &mut App) {
 fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let mut im = storage(GRID, TextureFormat::Rgba16Float);
     im.texture_descriptor.usage |= TextureUsages::COPY_SRC;
-    commands.insert_resource(Next(images.add(im)));
+    let raw = crate::load::bytes("bake/drops.rg8");
+    let (w, h) = (256usize, 512usize);
+    let mut data = vec![];
+    let mut mips = 0;
+    for layer in raw.chunks_exact(w * h * 2) {
+        let four: Vec<u8> = layer.chunks_exact(2).flat_map(|c| [c[0], c[1], 0, 0]).collect();
+        let (d, n) = crate::load::mips(four, w, h, false);
+        data.extend(d.chunks_exact(4).flat_map(|c| [c[0], c[1]]));
+        mips = n;
+    }
+    let layers = (raw.len() / (w * h * 2)) as u32;
+    let mut drops = crate::load::raw(data, w as u32, h as u32, 1, TextureFormat::Rg8Unorm, mips);
+    drops.texture_descriptor.size.depth_or_array_layers = layers;
+    drops.texture_view_descriptor = Some(TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..default() });
+    drops.sampler = crate::load::sampler(bevy::image::ImageAddressMode::ClampToEdge, bevy::image::ImageAddressMode::ClampToEdge, 8);
+    commands.insert_resource(Own { next: images.add(im), drops: images.add(drops) });
 }
 
 /// The mist's own picture, made here so its size is kept in one place.
@@ -173,6 +193,8 @@ fn init(mut commands: Commands, cache: Res<PipelineCache>, device: Res<RenderDev
                 texture_3d(f),
                 texture_3d(f),
                 texture_depth_2d(),
+                texture_2d_array(f),
+                sampler(SamplerBindingType::Filtering),
             ),
         ),
     );
@@ -225,13 +247,13 @@ fn bind(
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
     images: Res<RenderAssets<GpuImage>>,
-    (maps, next, env, jets): (Option<Res<AirMaps>>, Option<Res<Next>>, Option<Res<EnvCopy>>, Option<Res<Jets>>),
+    (maps, next, env, jets): (Option<Res<AirMaps>>, Option<Res<Own>>, Option<Res<EnvCopy>>, Option<Res<Jets>>),
     air: Res<ComponentUniforms<Air>>,
     views: Query<(Entity, &ViewDepthStencilTexture), With<Air>>,
 ) {
     let (Some(maps), Some(next), Some(env), Some(jets), Some(air)) = (maps, next, env, jets, air.uniforms().binding()) else { return };
     let get = |h: &Handle<Image>| images.get(h).map(|g| &g.texture_view);
-    let (Some(fog), Some(mist), Some(sun), Some(light), Some(next)) = (get(&maps.fog), get(&maps.mist), get(&maps.sun), get(&maps.light), get(&next.0)) else { return };
+    let (Some(fog), Some(mist), Some(sun), Some(light), Some(next_view), Some(drops)) = (get(&maps.fog), get(&maps.mist), get(&maps.sun), get(&maps.light), get(&next.next), images.get(&next.drops)) else { return };
     let mut e = UniformBuffer::from(env.env);
     e.write_buffer(&device, &queue);
     let mut now = UniformBuffer::from(jets.now);
@@ -242,14 +264,14 @@ fn bind(
     }
     let mut leaks = StorageBuffer::from(list);
     leaks.write_buffer(&device, &queue);
-    let g = device.create_bind_group("mist", &cache.get_bind_group_layout(&pipes.mist_layout), &BindGroupEntries::sequential((&e, &now, &leaks, mist, &pipes.smp, next)));
+    let g = device.create_bind_group("mist", &cache.get_bind_group_layout(&pipes.mist_layout), &BindGroupEntries::sequential((&e, &now, &leaks, mist, &pipes.smp, next_view)));
     commands.insert_resource(MistBind(g));
     for (entity, depth) in &views {
         let Some(depth) = depth.attachment.depth_stencil_views().depth_only_view() else { continue };
         let g = device.create_bind_group(
             "spray",
             &cache.get_bind_group_layout(&pipes.spray_layout),
-            &BindGroupEntries::sequential((&e, air.clone(), &leaks, &pipes.smp, sun, light, mist, fog, depth)),
+            &BindGroupEntries::sequential((&e, air.clone(), &leaks, &pipes.smp, sun, light, mist, fog, depth, &drops.texture_view, &drops.sampler)),
         );
         commands.entity(entity).insert(SprayBind(g));
     }
@@ -261,13 +283,13 @@ fn step(
     cache: Res<PipelineCache>,
     group: Option<Res<MistBind>>,
     maps: Option<Res<AirMaps>>,
-    next: Option<Res<Next>>,
+    next: Option<Res<Own>>,
     jets: Option<Res<Jets>>,
     images: Res<RenderAssets<GpuImage>>,
     mut ctx: RenderContext,
 ) {
     let (Some(group), Some(maps), Some(next), Some(jets)) = (group, maps, next, jets) else { return };
-    let (Some(p), Some(a), Some(b)) = (cache.get_compute_pipeline(pipes.mist), images.get(&maps.mist), images.get(&next.0)) else { return };
+    let (Some(p), Some(a), Some(b)) = (cache.get_compute_pipeline(pipes.mist), images.get(&maps.mist), images.get(&next.next)) else { return };
     for _ in 0..jets.steps {
         {
             let mut pass = ctx.command_encoder().begin_compute_pass(&ComputePassDescriptor { label: Some("mist"), ..default() });

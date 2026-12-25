@@ -4,6 +4,7 @@ mod air;
 mod cracks;
 mod load;
 mod look;
+mod pilot;
 mod surfaces;
 mod water;
 
@@ -71,12 +72,19 @@ fn main() {
         });
     }
     app.insert_resource(ClearColor(Color::BLACK))
+        .add_systems(Update, play)
         .insert_resource(look::ScanSize(opt("scans").and_then(|v| v.parse().ok()).unwrap_or(2048)))
         .insert_resource(water::Spray { quads: opt("spray").and_then(|v| v.parse().ok()).unwrap_or(600), warm: if ahead > 0.0 { 60 } else { 0 } })
         .insert_resource(wall)
+        .insert_resource(if asked.shot.is_some() {
+            let v = asked.view;
+            pilot::Pilot::posed(turned(v[0], v[1], v[2]), turned(v[3], v[4], v[5]))
+        } else {
+            pilot::Pilot::new(Vec3::new(150.0, 160.0, 20.0), Vec2::new(1.4, -0.1))
+        })
         .insert_resource(asked)
         .add_plugins(plugins)
-        .add_plugins((look::plugin, surfaces::plugin, air::plugin, water::plugin))
+        .add_plugins((look::plugin, surfaces::plugin, air::plugin, water::plugin, pilot::plugin))
         .add_systems(Startup, camera)
         .add_systems(Update, shot.run_if(|a: Res<Asked>| a.shot.is_some()))
         .run();
@@ -123,5 +131,17 @@ fn shot(mut commands: Commands, asked: Res<Asked>, target: Res<Shot>, mut frame:
         commands.spawn(Screenshot::image(target.0.clone())).observe(save_to_disk(asked.shot.clone().unwrap()));
     } else if *frame > asked.after + 2 && waiting.is_empty() {
         exit.write(AppExit::Success);
+    }
+}
+
+/// Runs the dam's troubles in even steps.
+fn play(time: Res<Time>, asked: Res<Asked>, mut wall: ResMut<cracks::Wall>, mut left: Local<f32>) {
+    if asked.shot.is_some() {
+        return;
+    }
+    *left = (*left + time.delta_secs()).min(0.1);
+    while *left >= 1.0 / 60.0 {
+        wall.step(1.0 / 60.0);
+        *left -= 1.0 / 60.0;
     }
 }

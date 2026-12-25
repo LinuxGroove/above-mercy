@@ -169,6 +169,36 @@ def normals(t):
     return n / (np.linalg.norm(n, axis=1, keepdims=True) + 1e-12)
 
 
+def outward(objs, v, f):
+    """Turns every built triangle to face the side with more room, since the
+    scene's makers never minded which way round they were."""
+    T = np.concatenate([t for _, _, t, _ in objs])
+    k = len(v)
+    sc = rs.EmbreeScene()
+    TriangleMesh(sc, np.concatenate([v, T.reshape(-1, 3)]).astype(np.float32), np.concatenate([f, np.arange(len(T) * 3).reshape(-1, 3) + k]).astype(np.int32))
+    n, c = normals(T), T.mean(1)
+    tb = basis(n)
+    rng = np.random.default_rng(3)
+    room = np.zeros((2, len(T)))
+    for side, sg in enumerate((1, -1)):
+        for _ in range(24):
+            u, w = rng.random(len(T)), rng.random(len(T)) * 2 * np.pi
+            r = np.sqrt(u)
+            d = tb[0] * (r * np.cos(w))[:, None] + tb[1] * (r * np.sin(w))[:, None] + n * sg * np.sqrt(1 - u)[:, None]
+            h = sc.run((c + n * sg * 0.03).astype(np.float32), d.astype(np.float32), query="DISTANCE")
+            room[side] += np.minimum(h, 40)
+    flip = room[1] > room[0] * 1.05
+    print("turned", flip.sum(), "of", len(T))
+    out, at = [], 0
+    for name, look, t, uv in objs:
+        g = flip[at : at + len(t)]
+        at += len(t)
+        t = t.copy()
+        t[g] = t[g][:, ::-1]
+        out.append((name, look, t, uv))
+    return out
+
+
 def damface(phi, z):
     """A spot on the wet face of the dam and the way it faces."""
     th = lambda z: 13.7 + 128 * np.clip((210 - z) / 210, 0, 1.1) ** 1.55
@@ -211,6 +241,7 @@ if __name__ == "__main__":
     print("rock", at, round(time.time() - t0, 1), flush=True)
     PS, NS = [P], [N]
     rng = np.random.default_rng(1)
+    objs = outward(objs, P, np.concatenate(FS))
     for name, look, t, uv in objs:
         if name == "dam_face":
             continue

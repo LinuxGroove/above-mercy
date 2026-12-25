@@ -19,12 +19,15 @@ struct Air {
 @group(0) @binding(7) var fog: texture_3d<f32>;
 @group(0) @binding(8) var depth: texture_depth_2d;
 
-const PER = 20u;
+@group(0) @binding(9) var drops: texture_2d_array<f32>;
+@group(0) @binding(10) var drops_sampler: sampler;
+
+const PER = 7u;
 const LIFE = 7.5;
 
 struct Out {
     @builtin(position) clip: vec4<f32>,
-    // across, along (in widths), strength, how torn
+    // where on its picture, strength, and which picture (none for haze)
     @location(0) q: vec4<f32>,
     @location(1) color: vec3<f32>,
     @location(2) @interpolate(flat) seed: vec2<f32>,
@@ -88,15 +91,18 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
         o.clip = vec4(0.0, 0.0, -1.0, 1.0);
         return o;
     }
-    var wide = (0.05 + 0.16 * rnd(&d) * rnd(&d)) * (0.7 + 0.5 * l.at.w) + 0.022 * a;
-    var much = 0.50 * (1.0 + 1.6 * exp(-a / 0.4));
+    var wide = (0.22 + 0.34 * rnd(&d)) * (0.55 + 0.6 * l.at.w) + 0.085 * a;
+    var much = 0.95;
+    var layer = clamp(floor(a * 2.0 + rnd(&d) * 4.0 - 0.5), 0.0, 9.0);
     if loose {
-        wide = 0.014 + 0.028 * rnd(&d) + 0.003 * a;
-        much = 0.75;
+        wide = 0.40 + 0.5 * rnd(&d) + 0.16 * a;
+        layer = 10.0 + floor(rnd(&d) * 5.99);
+        much = 0.9;
     }
     if hangs {
-        wide = 0.35 + 0.35 * a;
-        much = 0.075 * exp(-a * 0.16);
+        wide = 0.35 + 0.42 * a;
+        much = 0.06 * exp(-a * 0.16);
+        layer = -1.0;
     }
     much *= saturate(1.0 + 1.3 * surge) * smoothstep(0.0, 0.5, l.at.w * 3.0);
     much *= 1.0 - smoothstep(LIFE * 0.85, LIFE, a);
@@ -111,12 +117,12 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
     let side = cross(see, along);
     // never thinner than a pixel, only fainter
     let px = dist * air.frame.w;
-    let half = max(wide, px * 0.7);
+    let half = max(wide, px);
     much *= min(1.0, wide / half);
-    let long = ln * 0.5 + half * select(1.6, 1.0, hangs || loose);
+    let long = ln * 0.5 + half * select(select(2.1, 1.3, loose), 1.0, hangs);
     let c = p + side * corner.x * half + along * corner.y * long;
     o.clip = air.to_clip * vec4(c, 1.0);
-    o.q = vec4(corner.x, corner.y * long / half, much, select(select(0.16 + 0.10 * a, 0.0, loose), 2.0, hangs));
+    o.q = vec4(corner.x * select(-1.0, 1.0, rnd(&d) > 0.5), corner.y, much, layer);
     o.seed = vec2(rnd(&d), long / half);
     o.away = dist;
     // its light: sun through the mist and the rest of the fall, sky all round
@@ -131,7 +137,8 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
     let cs = dot(see, env.sun.xyz);
     let ph = hg(cs, 0.82) * 0.5 + hg(cs, 0.1) * 0.5;
     let e = vis * (exp(-od) * ph * 1.5 + exp(-od * 0.3) * 0.075 + exp(-od * 0.07) * 0.03);
-    o.color = env.sun_color.rgb * e + amb * (0.45 + 0.55 * exp(-od * 0.18)) * (0.7 + 0.3 * vis);
+    // white water gives back nearly all of it
+    o.color = env.sun_color.rgb * e * 1.75 + amb * 1.25 * (0.45 + 0.55 * exp(-od * 0.18)) * (0.7 + 0.3 * vis);
     // and the air between
     let uv = vec2(o.clip.x, -o.clip.y) / o.clip.w * 0.5 + 0.5;
     let z = dot(to, normalize(air.clip_to_dir[2].xyz));
@@ -143,23 +150,22 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
 
 @fragment
 fn fragment(i: Out) -> @location(0) vec4<f32> {
-    let x = i.q.x;
-    let ends = 1.0 - smoothstep(0.35, 1.0, abs(i.q.y) / i.seed.y);
     var a = i.q.z;
-    if i.q.w > 1.5 {
-        let r = saturate(1.0 - dot(vec2(x, i.q.y / i.seed.y), vec2(x, i.q.y / i.seed.y)));
-        let n = noise2(vec2(x, i.q.y) * 1.1 + i.seed.x * 97.0).x;
+    var c = i.color;
+    if i.q.w < 0.0 {
+        let r = saturate(1.0 - dot(i.q.xy, i.q.xy));
+        let n = noise2(i.q.xy * vec2(1.0, i.seed.y) * 1.3 + i.seed.x * 97.0).x;
         a *= r * r * saturate(0.6 + n * 1.3);
-    } else if i.q.w > 0.0 {
-        let n = noise2(vec2(x * 2.6 + i.seed.x * 91.0, i.q.y * 0.55 + i.seed.x * 13.0)).x + 0.5 * noise2(vec2(x * 6.0, i.q.y * 1.4) + i.seed.x * 51.0).x;
-        a *= saturate((1.0 - x * x) * ends * 1.5 + n * 1.5 - i.q.w) ;
     } else {
-        a *= (1.0 - x * x) * ends;
+        let w = textureSample(drops, drops_sampler, i.q.xy * 0.5 + 0.5, i32(i.q.w + 0.5));
+        a *= w.r;
+        // light gets lost in the thick of it and gathers in the thin
+        c *= 0.62 + 0.55 * w.g;
     }
     // softened where it meets anything solid
     let z0 = textureLoad(depth, vec2<i32>(i.clip.xy), 0);
     let gap = air.far.y / max(z0, 1e-9) - air.far.y / i.clip.z;
     a *= saturate(gap * 2.0 + 0.1);
     a = min(a, 0.95);
-    return vec4(i.color * a, a);
+    return vec4(c * a, a);
 }
