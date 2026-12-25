@@ -22,3 +22,9 @@ Object, material and picture names, the author's other uploads in the Objaverse 
 
 
 `vette_c8_hari` was here and was dropped: a part named `turnlight_r` and a stray `Mat_supergt.209` material both read like a game mod.
+
+## Shape reference only (`ref/`)
+
+| file | title | author | page | license | what was done |
+|---|---|---|---|---|---|
+| ref/vette_c3scan | Race Corvette C3 Scan | Austin Beaulier (Austin.Beaulier) | https://sketchfab.com/3d-models/65581c8da79f4c249b22c91970e03c48 | CC BY 4.0 | A photogrammetry scan of a weathered 1970s race Corvette ("taken at Joshua Tree national park in California", openvolumetric.com). The ground slab it stands on is cut away (everything above local z = -0.045, which also trims the bottoms of the tyres); 146k triangles left in the author's three pieces. The picture is the author's 1024 px one, as it was, saved as JPEG (it was never bigger, so there is no 2048 version). Use it to check shapes and proportions, not as game art. |
