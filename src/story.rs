@@ -268,3 +268,58 @@ fn show(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_whole_game_and_another() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(33)))
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .add_message::<bevy::input::touch::TouchInput>()
+            .init_resource::<Paused>()
+            .init_resource::<Cut>()
+            .init_resource::<Breach>()
+            .insert_resource(Wall::new(3))
+            .insert_resource(Pilot::new(START.0, START.1))
+            .insert_resource(Story { scene: Scene::Opening, t: 0.0, next: None, dark: 1.0, seed: 3, seen: false })
+            .add_systems(Update, tell);
+        let run = |app: &mut App, until: Scene| {
+            let mut t = 0.0;
+            while app.world().resource::<Story>().scene != until {
+                app.update();
+                // as `watch` does
+                if let Some(s) = &mut app.world_mut().resource_mut::<Breach>().since {
+                    *s += 0.033;
+                }
+                t += 0.033;
+                assert!(t < 60.0, "never got to {until:?}");
+            }
+            t
+        };
+        assert!(run(&mut app, Scene::Flying) > 5.0);
+        assert!(!app.world().resource::<Pilot>().away);
+        app.world_mut().resource_mut::<Wall>().strength = 0.0;
+        app.world_mut().resource_mut::<Wall>().time = 61.0;
+        app.world_mut().insert_resource(Breach { since: Some(0.0), side: 1.0 });
+        assert!(run(&mut app, Scene::Street) > GOING);
+        // it never goes back in time
+        let jump = app.world().resource::<Breach>().since.unwrap();
+        assert!((25.0..26.5).contains(&jump));
+        run(&mut app, Scene::Shops);
+        run(&mut app, Scene::End);
+        for _ in 0..90 {
+            app.update();
+        }
+        assert_eq!(app.world().resource::<Story>().scene, Scene::End, "it waits to be asked");
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Space);
+        run(&mut app, Scene::Flying);
+        let wall = app.world().resource::<Wall>();
+        assert!(wall.strength == 100.0 && wall.time == 0.0 && wall.cracks.is_empty());
+        assert!(app.world().resource::<Breach>().since.is_none() && !app.world().resource::<Pilot>().away);
+    }
+}

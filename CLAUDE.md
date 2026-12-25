@@ -26,6 +26,11 @@ tools/bake/all.sh WORK 40                              # bakes the light, meshes
 | `src/lib.rs`, `src/main.rs` | The game as a library (`run()`, the command line, the app), and the program that calls it; Android loads the library its own way (`crates/android`) |
 | `src/cracks.rs` | `Wall`: the dam's troubles with no nodes and nothing drawn. Cracks find their way through `bake/dam_give.png`, open, fork and leak; grout stops them; the damage and wet maps the shaders read |
 | `src/pilot.rs` | `Pilot` (flying, the lance, the camera), `Sticks` (what the player asks for, from any device), the suit, flames and grout jet |
+| `src/solid.rs`, `tools/bake/solid.py` | What the pilot and the camera can't go through: the dam as sums, everything else as a baked field of distances (`bake/solid.z`; bake it again after moving anything built) |
+| `src/story.rs` | Round a flight: the opening over Mercy, following the water into town once the dam goes, the time, and another go (`--scene=opening\|street\|shops\|end:seconds` with `--hud`) |
+| `src/hints.rs` | How to fly, on the screen until each control has been used, and the list on the pause page |
+| `src/breach.rs`, `src/shaders/flood.wesl` | The dam giving way (`--broken=seconds`), and where the flood's front is; the water, town, trees, spray and mist all ask `flood.wesl` |
+| `src/town.rs`, `tools/bake/town*.py`, `trees.py` | Mercy: built and lit by the bake, drawn by `town.wesl` and `tree.wesl` |
 | `src/film.rs` | The stand-in pilot, flying through `Sticks` as a player does |
 | `src/look.rs`, `src/load.rs` | The canyon, `Env` (the sun and the pilot, for every shader), loading bakes and scans |
 | `src/surfaces.rs` | The dam's face, the lake and the river |
@@ -43,6 +48,7 @@ tools/bake/all.sh WORK 40                              # bakes the light, meshes
 
 - **The sun never moves**, so all light on rock and concrete is ray traced beforehand (`tools/bake/light.py`) into corners and maps, in the mockups' own units (sun 22). Only the pilot casts a live shadow. The grade does the exposure and uses the mockups' own film curve (`grade.lut`).
 - **Places** in the bake are z up (x downstream); in the game y is up: `(x, z, -y)`. Spots on the dam's face are metres round it and up it (`cracks::face`, `on_face`).
+- **WESL traps:** `||` and `&&` need parentheses when mixed; `new` is reserved; a shader that fails to build is only skipped, so read the log. `ABOVE_MERCY_SHADERS` pictures are the quick way to try one.
 - **Order of a frame:** mist, air grid, solid things, air laid over them, spray, flames, `smooth`, bloom, grade.
 - Anything drawn with its own view matrix must use the frame's nudge (`TemporalJitter`), as `Air::to_clip` does, or it shimmers.
 - **Budget:** 60 fps at 1440p on amd-halo's Radeon 8060S. Run `--bench` before and after changes to shaders.
