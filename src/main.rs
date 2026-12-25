@@ -2,6 +2,7 @@
 
 mod air;
 mod cracks;
+mod hud;
 mod load;
 mod look;
 mod pilot;
@@ -49,6 +50,25 @@ fn main() {
         view,
         exposure: opt("exposure").and_then(|v| v.parse().ok()).unwrap_or(-2.65),
     };
+    // how long the dam lasts with nobody helping: --sim=how many seeds
+    if let Some(n) = opt("sim").and_then(|v| v.parse::<u64>().ok()) {
+        std::thread::scope(|s| {
+            for seed in 0..n {
+                s.spawn(move || {
+                    let mut w = cracks::Wall::new(seed);
+                    let mut half = 0.0;
+                    while !w.over() && w.time < 1800.0 {
+                        w.step(1.0 / 30.0);
+                        if w.strength > 50.0 {
+                            half = w.time;
+                        }
+                    }
+                    println!("seed {seed}: half gone at {half:.0} s, all at {:.0} s, {} cracks, {} leaks", w.time, w.cracks.len(), w.leaks.len());
+                });
+            }
+        });
+        return;
+    }
     let mut wall = cracks::Wall::new(opt("seed").and_then(|v| v.parse().ok()).unwrap_or(57));
     // skips ahead: the dam as it would be with nobody looking after it
     let ahead: f32 = opt("ahead").and_then(|v| v.parse().ok()).unwrap_or(0.0);
@@ -58,6 +78,7 @@ fn main() {
     wall.draw(usize::MAX);
     println!("{:.0} s: {} cracks, {} leaks, strength {:.1}", wall.time, wall.cracks.len(), wall.leaks.len(), wall.strength);
     wall.patches.clear();
+    let hud = asked.shot.is_none() || args.iter().any(|a| a == "--hud");
     let mut app = App::new();
     let mut plugins = DefaultPlugins.build();
     if asked.shot.is_some() {
@@ -86,8 +107,11 @@ fn main() {
         .add_plugins(plugins)
         .add_plugins((look::plugin, surfaces::plugin, air::plugin, water::plugin, pilot::plugin))
         .add_systems(Startup, camera)
-        .add_systems(Update, shot.run_if(|a: Res<Asked>| a.shot.is_some()))
-        .run();
+        .add_systems(Update, shot.run_if(|a: Res<Asked>| a.shot.is_some()));
+    if hud {
+        app.add_plugins(hud::plugin);
+    }
+    app.run();
 }
 
 /// The bake's z-up places in the game's y-up world.
@@ -136,7 +160,7 @@ fn shot(mut commands: Commands, asked: Res<Asked>, target: Res<Shot>, mut frame:
 
 /// Runs the dam's troubles in even steps.
 fn play(time: Res<Time>, asked: Res<Asked>, mut wall: ResMut<cracks::Wall>, mut left: Local<f32>) {
-    if asked.shot.is_some() {
+    if asked.shot.is_some() || wall.over() {
         return;
     }
     *left = (*left + time.delta_secs()).min(0.1);

@@ -336,7 +336,7 @@ impl Wall {
             let loose = c.loose();
             if loose > 0.15 {
                 c.width = (c.width + c.widest * 0.012 * loose * dt * (0.4 + c.reach / len)).min(c.widest);
-                lost += (0.0004 * c.reach + 0.004) * loose;
+                lost += 0.00016 * c.reach * loose * (0.3 + c.width * 4.0);
             }
             while c.forks.first().is_some_and(|f| f.0 + 3.0 < c.reach) {
                 let (s, e) = c.forks.remove(0);
@@ -355,6 +355,7 @@ impl Wall {
                 }
             }
         }
+        lost += self.leaks.iter().map(|l| l.power * 0.012).sum::<f32>();
         self.strength = (self.strength - lost * dt).max(0.0);
         for (a, b, w, p, d) in born {
             self.crack(a, b, w, p, d);
