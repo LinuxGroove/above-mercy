@@ -106,6 +106,9 @@ pub struct RockMaterial {
 }
 
 impl Material for RockMaterial {
+    fn enable_prepass() -> bool {
+        false
+    }
     fn vertex_shader() -> ShaderRef {
         ROCK.into()
     }

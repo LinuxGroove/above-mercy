@@ -192,6 +192,9 @@ fn only(d: &mut RenderPipelineDescriptor, layout: &MeshVertexBufferLayoutRef, wi
 }
 
 impl Material for RubbleMaterial {
+    fn enable_prepass() -> bool {
+        false
+    }
     fn vertex_shader() -> ShaderRef {
         RUBBLE.into()
     }
@@ -207,6 +210,9 @@ impl Material for RubbleMaterial {
 }
 
 impl Material for TorrentMaterial {
+    fn enable_prepass() -> bool {
+        false
+    }
     fn vertex_shader() -> ShaderRef {
         TORRENT.into()
     }

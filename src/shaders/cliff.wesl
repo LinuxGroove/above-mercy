@@ -29,7 +29,7 @@ struct In {
     @location(5) shares: vec4<f32>,
 };
 struct Out {
-    @builtin(position) clip: vec4<f32>,
+    @builtin(position) @invariant clip: vec4<f32>,
     @location(0) p: vec3<f32>,
     @location(1) uv: vec2<f32>,
     @location(2) n: vec3<f32>,

@@ -158,13 +158,17 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
         let bn = vec3(-b.n.z, b.n.y, b.n.x);
         // joints: big slabs lying with the beds, broken into blocks
         let bend = vec3(noise3(p / 3.1), noise3(p / 3.1 + 17.0), noise3(p / 3.1 + 41.0)) - 0.5;
-        let k1 = blocks((p + bend * 1.6) / vec3(9.0, 4.2, 9.0));
-        let k2 = blocks((p + bend * 0.7) / vec3(2.3, 1.25, 2.3) + 13.0);
-        let k3 = blocks((p + bend * 0.3) / vec3(0.62, 0.40, 0.62) + 29.0);
         let px = max(length(dx), length(dy));
         let f1 = 1.0 - smoothstep(0.7, 2.5, px);
         let f2 = 1.0 - smoothstep(0.18, 0.6, px);
         let f3 = 1.0 - smoothstep(0.05, 0.16, px);
+        // each only where it can still be made out
+        var k1 = vec4(0.0);
+        var k2 = vec4(0.0);
+        var k3 = vec4(0.0);
+        if f1 > 0.0 { k1 = blocks((p + bend * 1.6) / vec3(9.0, 4.2, 9.0)); }
+        if f2 > 0.0 { k2 = blocks((p + bend * 0.7) / vec3(2.3, 1.25, 2.3) + 13.0); }
+        if f3 > 0.0 { k3 = blocks((p + bend * 0.3) / vec3(0.62, 0.40, 0.62) + 29.0); }
         // not everywhere is as broken as everywhere else
         let shattered = smoothstep(0.30, 0.65, noise3(p / 13.0 + 7.0));
         let joints = (1.0 - f1 * 0.5 * (1.0 - smoothstep(0.0, 0.035, k1.w)))

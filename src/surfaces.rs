@@ -82,6 +82,9 @@ fn bare(d: &mut RenderPipelineDescriptor, layout: &MeshVertexBufferLayoutRef) ->
 }
 
 impl Material for DamMaterial {
+    fn enable_prepass() -> bool {
+        false
+    }
     fn vertex_shader() -> ShaderRef {
         DAM.into()
     }
@@ -97,6 +100,9 @@ impl Material for DamMaterial {
 }
 
 impl Material for LakeMaterial {
+    fn enable_prepass() -> bool {
+        false
+    }
     fn vertex_shader() -> ShaderRef {
         LAKE.into()
     }

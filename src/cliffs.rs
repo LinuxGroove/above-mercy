@@ -12,9 +12,11 @@ use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, Speci
 use bevy::shader::ShaderRef;
 
 use crate::load;
-use crate::look::{Env, Maps, SCAN, ScanSize, shader_with};
+use crate::look::{Env, Maps, SCAN, ScanSize, shader, shader_with};
 
 const CLIFF: Handle<Shader> = bevy::asset::uuid_handle!("6e0a1f0e-3a43-4c0a-9a0f-0d5d1f0c7a61");
+
+const CLIFF_DEPTH: Handle<Shader> = bevy::asset::uuid_handle!("6e0a1f0e-3a43-4c0a-9a0f-0d5d1f0c7a62");
 
 /// The scans in the order the bake numbers them, by name (the names are also
 /// what `tools/pack-assets.sh` ships), and which are only boulders.
@@ -74,11 +76,20 @@ impl Material for CliffMaterial {
     fn fragment_shader() -> ShaderRef {
         CLIFF.into()
     }
+    /// They hide much of the canyon's own rock, which is dear to draw, so
+    /// their depth is laid down before anything is coloured.
+    fn prepass_vertex_shader() -> ShaderRef {
+        CLIFF_DEPTH.into()
+    }
     fn enable_shadows() -> bool {
         false
     }
     fn specialize(_: &MaterialPipeline, d: &mut RenderPipelineDescriptor, layout: &MeshVertexBufferLayoutRef, _: MaterialPipelineKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
         d.primitive.cull_mode = None;
+        if d.label.as_ref().is_some_and(|l| l.contains("prepass")) {
+            d.vertex.buffers = vec![layout.0.get_layout(&[Mesh::ATTRIBUTE_POSITION.at_shader_location(0)])?];
+            return Ok(());
+        }
         d.vertex.buffers = vec![layout.0.get_layout(&[
             Mesh::ATTRIBUTE_POSITION.at_shader_location(0),
             Mesh::ATTRIBUTE_UV_0.at_shader_location(1),
@@ -108,6 +119,7 @@ pub fn plugin(app: &mut App) {
     app.add_plugins(MaterialPlugin::<CliffMaterial>::default());
     let mut shaders = app.world_mut().resource_mut::<Assets<Shader>>();
     let _ = shaders.insert(&CLIFF, shader_with("cliff.wesl", include_str!("shaders/cliff.wesl"), &[("scan.wesl", SCAN)]));
+    let _ = shaders.insert(&CLIFF_DEPTH, shader("cliff_depth.wesl", include_str!("shaders/cliff_depth.wesl")));
     app.add_systems(Startup, build).add_systems(PostUpdate, (tell, thin_out));
 }
 

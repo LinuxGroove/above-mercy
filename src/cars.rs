@@ -62,6 +62,9 @@ impl From<&CarMaterial> for Glass {
 }
 
 impl Material for CarMaterial {
+    fn enable_prepass() -> bool {
+        false
+    }
     fn vertex_shader() -> ShaderRef {
         CAR.into()
     }

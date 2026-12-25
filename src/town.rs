@@ -101,6 +101,9 @@ fn packed(d: &mut RenderPipelineDescriptor, layout: &MeshVertexBufferLayoutRef) 
 }
 
 impl Material for TownMaterial {
+    fn enable_prepass() -> bool {
+        false
+    }
     fn vertex_shader() -> ShaderRef {
         TOWN.into()
     }
@@ -116,6 +119,9 @@ impl Material for TownMaterial {
 }
 
 impl Material for TreeMaterial {
+    fn enable_prepass() -> bool {
+        false
+    }
     fn vertex_shader() -> ShaderRef {
         TREE.into()
     }

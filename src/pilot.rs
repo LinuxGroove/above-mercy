@@ -55,6 +55,9 @@ pub struct PilotMaterial {
 }
 
 impl Material for PilotMaterial {
+    fn enable_prepass() -> bool {
+        false
+    }
     fn vertex_shader() -> ShaderRef {
         SHADE.into()
     }

@@ -247,6 +247,10 @@ fn camera(mut commands: Commands, asked: Res<Asked>, mut images: ResMut<Assets<I
         air::Grade::film(asked.exposure),
         IsDefaultUiCamera,
     ));
+    // a phone sorts out what hides what by itself
+    if !PHONE {
+        cam.insert(bevy::core_pipeline::prepass::DepthPrepass);
+    }
     if asked.shot.is_some() {
         let mut im = Image::new_target_texture(asked.size.x, asked.size.y, TextureFormat::Rgba8UnormSrgb, None);
         im.texture_descriptor.usage |= TextureUsages::COPY_SRC;
