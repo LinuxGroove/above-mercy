@@ -1,0 +1,1416 @@
+{
+ "source": "Poly Haven (CC0)",
+ "ids": {
+  "rock_face": {
+   "name": "Rock Face",
+   "size_m": [
+    2.38,
+    2.38
+   ],
+   "categories": [
+    "outdoor",
+    "terrain",
+    "natural",
+    "rock",
+    "collection: namaqualand"
+   ],
+   "tags": [
+    "terrain",
+    "landscape",
+    "rock face",
+    "solid rock",
+    "cliff",
+    "solid"
+   ],
+   "files": {
+    "Diffuse": {
+     "file": "rock_face_diff_4k.jpg",
+     "bytes": 11665139,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "nor_gl": {
+     "file": "rock_face_nor_gl_4k.jpg",
+     "bytes": 14512278,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Rough": {
+     "file": "rock_face_rough_4k.jpg",
+     "bytes": 4256170,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "arm": {
+     "file": "rock_face_arm_4k.jpg",
+     "bytes": 5660924,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Displacement": {
+     "file": "rock_face_disp_4k.jpg",
+     "bytes": 2636714,
+     "px": [
+      4096,
+      4096
+     ]
+    }
+   }
+  },
+  "rock_face_03": {
+   "name": "Rock Face 03",
+   "size_m": [
+    2.7,
+    2.7
+   ],
+   "categories": [
+    "natural",
+    "terrain",
+    "rock",
+    "outdoor",
+    "collection: verdant_trail"
+   ],
+   "tags": [
+    "rough",
+    "rock",
+    "cliff",
+    "uneven",
+    "weathered",
+    "wall",
+    "cracked",
+    "stone",
+    "rock face",
+    "rugged",
+    "chipped",
+    "eroded",
+    "cracks",
+    "rocks"
+   ],
+   "files": {
+    "Diffuse": {
+     "file": "rock_face_03_diff_4k.jpg",
+     "bytes": 15319503,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "nor_gl": {
+     "file": "rock_face_03_nor_gl_4k.jpg",
+     "bytes": 16283883,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Rough": {
+     "file": "rock_face_03_rough_4k.jpg",
+     "bytes": 10380943,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "arm": {
+     "file": "rock_face_03_arm_4k.jpg",
+     "bytes": 12740820,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Displacement": {
+     "file": "rock_face_03_disp_4k.jpg",
+     "bytes": 2365155,
+     "px": [
+      4096,
+      4096
+     ]
+    }
+   }
+  },
+  "cliff_side": {
+   "name": "Cliff Side",
+   "size_m": [
+    1.83,
+    1.83
+   ],
+   "categories": [
+    "outdoor",
+    "rock",
+    "natural",
+    "collection: namaqualand"
+   ],
+   "tags": [
+    "cliff",
+    "rock face",
+    "rugged",
+    "eroded",
+    "boulder",
+    "landscape",
+    "mountain",
+    "terrain",
+    "orange",
+    "sediment",
+    "canyon"
+   ],
+   "files": {
+    "Diffuse": {
+     "file": "cliff_side_diff_4k.jpg",
+     "bytes": 12787052,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "nor_gl": {
+     "file": "cliff_side_nor_gl_4k.jpg",
+     "bytes": 12813550,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Rough": {
+     "file": "cliff_side_rough_4k.jpg",
+     "bytes": 7228817,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "arm": {
+     "file": "cliff_side_arm_4k.jpg",
+     "bytes": 8304078,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Displacement": {
+     "file": "cliff_side_disp_4k.jpg",
+     "bytes": 1832955,
+     "px": [
+      4096,
+      4096
+     ]
+    }
+   }
+  },
+  "rock_wall_10": {
+   "name": "Rock Wall 10",
+   "size_m": [
+    1.8,
+    1.8
+   ],
+   "categories": [
+    "outdoor",
+    "wall",
+    "rock"
+   ],
+   "tags": [
+    "uneven",
+    "rock",
+    "rocks",
+    "wall",
+    "rocky",
+    "cracks",
+    "dirt",
+    "exterior",
+    "stone",
+    "hard",
+    "earthy",
+    "stone wall"
+   ],
+   "files": {
+    "Diffuse": {
+     "file": "rock_wall_10_diff_4k.jpg",
+     "bytes": 12416043,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "nor_gl": {
+     "file": "rock_wall_10_nor_gl_4k.jpg",
+     "bytes": 19536687,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Rough": {
+     "file": "rock_wall_10_rough_4k.jpg",
+     "bytes": 8952645,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "arm": {
+     "file": "rock_wall_10_arm_4k.jpg",
+     "bytes": 13603677,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Displacement": {
+     "file": "rock_wall_10_disp_4k.jpg",
+     "bytes": 2394987,
+     "px": [
+      4096,
+      4096
+     ]
+    }
+   }
+  },
+  "rock_wall_08": {
+   "name": "Rock Wall 08",
+   "size_m": [
+    1.8,
+    1.8
+   ],
+   "categories": [
+    "outdoor",
+    "man made",
+    "wall",
+    "rock"
+   ],
+   "tags": [
+    "uneven",
+    "rock",
+    "rocks",
+    "wall",
+    "weathered",
+    "stone",
+    "timeworn",
+    "worn",
+    "stonework",
+    "gray",
+    "grey"
+   ],
+   "files": {
+    "Diffuse": {
+     "file": "rock_wall_08_diff_4k.jpg",
+     "bytes": 11880756,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "nor_gl": {
+     "file": "rock_wall_08_nor_gl_4k.jpg",
+     "bytes": 19159378,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Rough": {
+     "file": "rock_wall_08_rough_4k.jpg",
+     "bytes": 5751686,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "arm": {
+     "file": "rock_wall_08_arm_4k.jpg",
+     "bytes": 8461051,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Displacement": {
+     "file": "rock_wall_08_disp_4k.jpg",
+     "bytes": 2967008,
+     "px": [
+      4096,
+      4096
+     ]
+    }
+   }
+  },
+  "rock_boulder_dry": {
+   "name": "Rock Boulder Dry",
+   "size_m": [
+    1.8,
+    1.8
+   ],
+   "categories": [
+    "rock",
+    "outdoor",
+    "natural",
+    "terrain"
+   ],
+   "tags": [
+    "weathered",
+    "chipped",
+    "rocks",
+    "boulder",
+    "stone",
+    "flat",
+    "damaged",
+    "eroded",
+    "cracked",
+    "rough",
+    "uneven"
+   ],
+   "files": {
+    "Diffuse": {
+     "file": "rock_boulder_dry_diff_4k.jpg",
+     "bytes": 14349759,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "nor_gl": {
+     "file": "rock_boulder_dry_nor_gl_4k.jpg",
+     "bytes": 13596569,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Rough": {
+     "file": "rock_boulder_dry_rough_4k.jpg",
+     "bytes": 11371523,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "arm": {
+     "file": "rock_boulder_dry_arm_4k.jpg",
+     "bytes": 13257130,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Displacement": {
+     "file": "rock_boulder_dry_disp_4k.jpg",
+     "bytes": 2567374,
+     "px": [
+      4096,
+      4096
+     ]
+    }
+   }
+  },
+  "rock_boulder_cracked": {
+   "name": "Rock Boulder Cracked",
+   "size_m": [
+    1.39,
+    1.39
+   ],
+   "categories": [
+    "outdoor",
+    "terrain",
+    "rock",
+    "natural"
+   ],
+   "tags": [
+    "rough",
+    "weathered",
+    "rock face",
+    "rock",
+    "orange",
+    "cliff",
+    "cave",
+    "stone",
+    "uneven",
+    "eroded"
+   ],
+   "files": {
+    "Diffuse": {
+     "file": "rock_boulder_cracked_diff_4k.jpg",
+     "bytes": 15067334,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "nor_gl": {
+     "file": "rock_boulder_cracked_nor_gl_4k.jpg",
+     "bytes": 17094508,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Rough": {
+     "file": "rock_boulder_cracked_rough_4k.jpg",
+     "bytes": 6583310,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "arm": {
+     "file": "rock_boulder_cracked_arm_4k.jpg",
+     "bytes": 8494697,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Displacement": {
+     "file": "rock_boulder_cracked_disp_4k.jpg",
+     "bytes": 1883364,
+     "px": [
+      4096,
+      4096
+     ]
+    }
+   }
+  },
+  "aerial_rocks_02": {
+   "name": "Aerial Rocks 02",
+   "size_m": [
+    50.0,
+    50.0
+   ],
+   "categories": [
+    "terrain",
+    "outdoor",
+    "natural",
+    "rock",
+    "aerial"
+   ],
+   "tags": [
+    "rocks",
+    "rough",
+    "moss",
+    "cliff",
+    "rock face",
+    "cave"
+   ],
+   "files": {
+    "Diffuse": {
+     "file": "aerial_rocks_02_diff_4k.jpg",
+     "bytes": 9637440,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "nor_gl": {
+     "file": "aerial_rocks_02_nor_gl_4k.jpg",
+     "bytes": 14721376,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Rough": {
+     "file": "aerial_rocks_02_rough_4k.jpg",
+     "bytes": 5292573,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "arm": {
+     "file": "aerial_rocks_02_arm_4k.jpg",
+     "bytes": 3114575,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Displacement": {
+     "file": "aerial_rocks_02_disp_4k.jpg",
+     "bytes": 926338,
+     "px": [
+      4096,
+      4096
+     ]
+    }
+   }
+  },
+  "aerial_rocks_04": {
+   "name": "Aerial Rocks 04",
+   "size_m": [
+    80.0,
+    80.0
+   ],
+   "categories": [
+    "terrain",
+    "outdoor",
+    "natural",
+    "rock",
+    "aerial"
+   ],
+   "tags": [
+    "rough",
+    "rocks",
+    "moss",
+    "cliff",
+    "rock face",
+    "cave"
+   ],
+   "files": {
+    "Diffuse": {
+     "file": "aerial_rocks_04_diff_4k.jpg",
+     "bytes": 9420393,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "nor_gl": {
+     "file": "aerial_rocks_04_nor_gl_4k.jpg",
+     "bytes": 13669704,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Rough": {
+     "file": "aerial_rocks_04_rough_4k.jpg",
+     "bytes": 5737158,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "arm": {
+     "file": "aerial_rocks_04_arm_4k.jpg",
+     "bytes": 3431585,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Displacement": {
+     "file": "aerial_rocks_04_disp_4k.jpg",
+     "bytes": 893110,
+     "px": [
+      4096,
+      4096
+     ]
+    }
+   }
+  },
+  "rocky_terrain_02": {
+   "name": "Rocky Terrain 02",
+   "size_m": [
+    90.0,
+    90.0
+   ],
+   "categories": [
+    "outdoor",
+    "terrain",
+    "natural",
+    "aerial"
+   ],
+   "tags": [
+    "rocky",
+    "terrain",
+    "uneven terrain",
+    "grass",
+    "drone",
+    "landscape",
+    "nature",
+    "nature",
+    "boulders",
+    "wilderness",
+    "scenic",
+    "mountain",
+    "landform",
+    "natural landscape"
+   ],
+   "files": {
+    "Diffuse": {
+     "file": "rocky_terrain_02_diff_4k.jpg",
+     "bytes": 11328906,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "nor_gl": {
+     "file": "rocky_terrain_02_nor_gl_4k.jpg",
+     "bytes": 16219215,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Rough": {
+     "file": "rocky_terrain_02_rough_4k.jpg",
+     "bytes": 5477409,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "arm": {
+     "file": "rocky_terrain_02_arm_4k.jpg",
+     "bytes": 7432301,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Displacement": {
+     "file": "rocky_terrain_02_disp_4k.jpg",
+     "bytes": 2371532,
+     "px": [
+      4096,
+      4096
+     ]
+    }
+   }
+  },
+  "rocky_trail": {
+   "name": "Rocky Trail",
+   "size_m": [
+    2.0,
+    2.0
+   ],
+   "categories": [
+    "outdoor",
+    "natural",
+    "terrain",
+    "rock",
+    "collection: pine_forest"
+   ],
+   "tags": [
+    "rough",
+    "uneven",
+    "stones",
+    "rock",
+    "gravel",
+    "chipped",
+    "rocks",
+    "nature",
+    "path",
+    "broken",
+    "cliff"
+   ],
+   "files": {
+    "Diffuse": {
+     "file": "rocky_trail_diff_4k.jpg",
+     "bytes": 15529297,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "nor_gl": {
+     "file": "rocky_trail_nor_gl_4k.jpg",
+     "bytes": 21747920,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Rough": {
+     "file": "rocky_trail_rough_4k.jpg",
+     "bytes": 9527379,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "arm": {
+     "file": "rocky_trail_arm_4k.jpg",
+     "bytes": 14106767,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Displacement": {
+     "file": "rocky_trail_disp_4k.jpg",
+     "bytes": 3714434,
+     "px": [
+      4096,
+      4096
+     ]
+    }
+   }
+  },
+  "dry_ground_rocks": {
+   "name": "Dry Ground Rocks",
+   "size_m": [
+    4.0,
+    4.0
+   ],
+   "categories": [
+    "terrain",
+    "outdoor",
+    "natural"
+   ],
+   "tags": [
+    "mud",
+    "rocks",
+    "cracked",
+    "ground",
+    "dry",
+    "parched",
+    "soil",
+    "dirt",
+    "stones",
+    "rough",
+    "stony"
+   ],
+   "files": {
+    "Diffuse": {
+     "file": "dry_ground_rocks_diff_4k.jpg",
+     "bytes": 13984328,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "nor_gl": {
+     "file": "dry_ground_rocks_nor_gl_4k.jpg",
+     "bytes": 20931431,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Rough": {
+     "file": "dry_ground_rocks_rough_4k.jpg",
+     "bytes": 7966801,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "arm": {
+     "file": "dry_ground_rocks_arm_4k.jpg",
+     "bytes": 4625790,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Displacement": {
+     "file": "dry_ground_rocks_disp_4k.jpg",
+     "bytes": 2602589,
+     "px": [
+      4096,
+      4096
+     ]
+    }
+   }
+  },
+  "gravel_ground_01": {
+   "name": "Gravel Ground 01",
+   "size_m": [
+    3.0,
+    3.0
+   ],
+   "categories": [
+    "terrain",
+    "outdoor",
+    "natural"
+   ],
+   "tags": [
+    "gravel",
+    "pathway",
+    "path",
+    "stones",
+    "ground",
+    "sidewalk",
+    "rural",
+    "farm"
+   ],
+   "files": {
+    "Diffuse": {
+     "file": "gravel_ground_01_diff_4k.jpg",
+     "bytes": 13091849,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "nor_gl": {
+     "file": "gravel_ground_01_nor_gl_4k.jpg",
+     "bytes": 19680560,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Rough": {
+     "file": "gravel_ground_01_rough_4k.jpg",
+     "bytes": 5724409,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "arm": {
+     "file": "gravel_ground_01_arm_4k.jpg",
+     "bytes": 3017102,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Displacement": {
+     "file": "gravel_ground_01_disp_4k.jpg",
+     "bytes": 2942747,
+     "px": [
+      4096,
+      4096
+     ]
+    }
+   }
+  },
+  "coast_sand_rocks_02": {
+   "name": "Coast Sand Rocks 02",
+   "size_m": [
+    15.0,
+    15.0
+   ],
+   "categories": [
+    "outdoor",
+    "natural",
+    "terrain",
+    "aerial",
+    "rock",
+    "collection: smugglers_cove"
+   ],
+   "tags": [
+    "grass",
+    "rock face",
+    "rock",
+    "moss",
+    "rough",
+    "uneven",
+    "weathered",
+    "stones",
+    "cliff",
+    "ground",
+    "seaside",
+    "coastal"
+   ],
+   "files": {
+    "Diffuse": {
+     "file": "coast_sand_rocks_02_diff_4k.jpg",
+     "bytes": 8089445,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "nor_gl": {
+     "file": "coast_sand_rocks_02_nor_gl_4k.jpg",
+     "bytes": 17015327,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Rough": {
+     "file": "coast_sand_rocks_02_rough_4k.jpg",
+     "bytes": 6291647,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "arm": {
+     "file": "coast_sand_rocks_02_arm_4k.jpg",
+     "bytes": 11676519,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Displacement": {
+     "file": "coast_sand_rocks_02_disp_4k.jpg",
+     "bytes": 3265956,
+     "px": [
+      4096,
+      4096
+     ]
+    }
+   }
+  },
+  "concrete_wall_004": {
+   "name": "Concrete Wall 004",
+   "size_m": [
+    2.0,
+    2.0
+   ],
+   "categories": [
+    "man made",
+    "wall",
+    "plaster-concrete",
+    "concrete",
+    "collection: the_shed"
+   ],
+   "tags": [
+    "worn",
+    "painted",
+    "dry",
+    "flat",
+    "wall",
+    "stained",
+    "dirty",
+    "weathered"
+   ],
+   "files": {
+    "Diffuse": {
+     "file": "concrete_wall_004_diff_4k.jpg",
+     "bytes": 6183682,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "nor_gl": {
+     "file": "concrete_wall_004_nor_gl_4k.jpg",
+     "bytes": 17004926,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Rough": {
+     "file": "concrete_wall_004_rough_4k.jpg",
+     "bytes": 3123782,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "arm": {
+     "file": "concrete_wall_004_arm_4k.jpg",
+     "bytes": 14858937,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Displacement": {
+     "file": "concrete_wall_004_disp_4k.jpg",
+     "bytes": 4865360,
+     "px": [
+      4096,
+      4096
+     ]
+    }
+   }
+  },
+  "concrete_wall_008": {
+   "name": "Concrete Wall 008",
+   "size_m": [
+    2.71,
+    2.71
+   ],
+   "categories": [
+    "outdoor",
+    "man made",
+    "wall",
+    "plaster-concrete",
+    "concrete",
+    "plaster"
+   ],
+   "tags": [
+    "weathered",
+    "chipped",
+    "wall",
+    "damaged",
+    "cracked",
+    "stained",
+    "dry",
+    "plaster",
+    "concrete",
+    "scratched",
+    "cement"
+   ],
+   "files": {
+    "Diffuse": {
+     "file": "concrete_wall_008_diff_4k.jpg",
+     "bytes": 11173378,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "nor_gl": {
+     "file": "concrete_wall_008_nor_gl_4k.jpg",
+     "bytes": 9299355,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Rough": {
+     "file": "concrete_wall_008_rough_4k.jpg",
+     "bytes": 5833954,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "arm": {
+     "file": "concrete_wall_008_arm_4k.jpg",
+     "bytes": 9101975,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Displacement": {
+     "file": "concrete_wall_008_disp_4k.jpg",
+     "bytes": 2326764,
+     "px": [
+      4096,
+      4096
+     ]
+    }
+   }
+  },
+  "concrete_floor_worn_001": {
+   "name": "Concrete Floor Worn 001",
+   "size_m": [
+    3.0,
+    3.0
+   ],
+   "categories": [
+    "floor",
+    "man made",
+    "indoor",
+    "dirty",
+    "concrete",
+    "plaster-concrete"
+   ],
+   "tags": [
+    "worn",
+    "old",
+    "plain",
+    "grey",
+    "weathered",
+    "bare",
+    "discolored"
+   ],
+   "files": {
+    "Diffuse": {
+     "file": "concrete_floor_worn_001_diff_4k.jpg",
+     "bytes": 1916459,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "nor_gl": {
+     "file": "concrete_floor_worn_001_nor_gl_4k.jpg",
+     "bytes": 4812727,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Rough": {
+     "file": "concrete_floor_worn_001_rough_4k.jpg",
+     "bytes": 2859541,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "arm": {
+     "file": "concrete_floor_worn_001_arm_4k.jpg",
+     "bytes": 2761221,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Displacement": {
+     "file": "concrete_floor_worn_001_disp_4k.jpg",
+     "bytes": 2668637,
+     "px": [
+      4096,
+      4096
+     ]
+    }
+   }
+  },
+  "damaged_concrete_floor_02": {
+   "name": "Damaged Concrete Floor 02",
+   "size_m": [
+    3.5,
+    3.5
+   ],
+   "categories": [
+    "concrete",
+    "floor",
+    "plaster-concrete"
+   ],
+   "tags": [
+    "old",
+    "damaged",
+    "chipped",
+    "concrete",
+    "scratched",
+    "scuffed",
+    "rough",
+    "industrial",
+    "cemented floor",
+    "deteriorated",
+    "battered",
+    "timeworn",
+    "cracked"
+   ],
+   "files": {
+    "Diffuse": {
+     "file": "damaged_concrete_floor_02_diff_4k.jpg",
+     "bytes": 7662003,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "nor_gl": {
+     "file": "damaged_concrete_floor_02_nor_gl_4k.jpg",
+     "bytes": 11843503,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Rough": {
+     "file": "damaged_concrete_floor_02_rough_4k.jpg",
+     "bytes": 5047950,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "arm": {
+     "file": "damaged_concrete_floor_02_arm_4k.jpg",
+     "bytes": 4873798,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Displacement": {
+     "file": "damaged_concrete_floor_02_disp_4k.jpg",
+     "bytes": 1572872,
+     "px": [
+      4096,
+      4096
+     ]
+    }
+   }
+  },
+  "gray_rocks": {
+   "name": "Gray Rocks",
+   "size_m": [
+    1.8,
+    1.8
+   ],
+   "categories": [
+    "outdoor",
+    "terrain",
+    "natural",
+    "rock"
+   ],
+   "tags": [
+    "uneven",
+    "rocks",
+    "rocky",
+    "rock",
+    "gray",
+    "rough"
+   ],
+   "files": {
+    "Diffuse": {
+     "file": "gray_rocks_diff_4k.jpg",
+     "bytes": 14920410,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "nor_gl": {
+     "file": "gray_rocks_nor_gl_4k.jpg",
+     "bytes": 20503129,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Rough": {
+     "file": "gray_rocks_rough_4k.jpg",
+     "bytes": 9329811,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "arm": {
+     "file": "gray_rocks_arm_4k.jpg",
+     "bytes": 12937647,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Displacement": {
+     "file": "gray_rocks_disp_4k.jpg",
+     "bytes": 3546893,
+     "px": [
+      4096,
+      4096
+     ]
+    }
+   }
+  },
+  "brown_mud_leaves_01": {
+   "name": "Brown Mud Leaves 01",
+   "size_m": [
+    1.3,
+    1.3
+   ],
+   "categories": [
+    "terrain",
+    "natural",
+    "outdoor"
+   ],
+   "tags": [
+    "grass",
+    "mud",
+    "moss",
+    "stones",
+    "orange",
+    "forest"
+   ],
+   "files": {
+    "Diffuse": {
+     "file": "brown_mud_leaves_01_diff_4k.jpg",
+     "bytes": 15548852,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "nor_gl": {
+     "file": "brown_mud_leaves_01_nor_gl_4k.jpg",
+     "bytes": 19842690,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Rough": {
+     "file": "brown_mud_leaves_01_rough_4k.jpg",
+     "bytes": 8153591,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "arm": {
+     "file": "brown_mud_leaves_01_arm_4k.jpg",
+     "bytes": 13083965,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Displacement": {
+     "file": "brown_mud_leaves_01_disp_4k.jpg",
+     "bytes": 5168875,
+     "px": [
+      4096,
+      4096
+     ]
+    }
+   }
+  },
+  "asphalt_02": {
+   "name": "Asphalt 02",
+   "size_m": [
+    3.0,
+    3.0
+   ],
+   "categories": [
+    "terrain",
+    "road",
+    "man made",
+    "outdoor",
+    "floor"
+   ],
+   "tags": [
+    "asphalt",
+    "cracked",
+    "flat",
+    "road",
+    "asphalt road",
+    "tarmac road",
+    "gritty",
+    "weathered",
+    "grey",
+    "cracking",
+    "tar",
+    "cracks"
+   ],
+   "files": {
+    "Diffuse": {
+     "file": "asphalt_02_diff_4k.jpg",
+     "bytes": 11654128,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "nor_gl": {
+     "file": "asphalt_02_nor_gl_4k.jpg",
+     "bytes": 17407651,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Rough": {
+     "file": "asphalt_02_rough_4k.jpg",
+     "bytes": 8506335,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "arm": {
+     "file": "asphalt_02_arm_4k.jpg",
+     "bytes": 5168440,
+     "px": [
+      4096,
+      4096
+     ]
+    },
+    "Displacement": {
+     "file": "asphalt_02_disp_4k.jpg",
+     "bytes": 3285864,
+     "px": [
+      4096,
+      4096
+     ]
+    }
+   }
+  }
+ }
+}
