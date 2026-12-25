@@ -20,6 +20,8 @@ pub struct Film {
 #[derive(Default)]
 pub struct Part {
     path: Vec<Vec2>,
+    /// How fast the view is turning, in radians a second.
+    turning: Vec2,
 }
 
 /// Frames a second of the take; the game itself steps twice for each.
@@ -70,10 +72,13 @@ pub fn act(film: Option<Res<Film>>, time: Res<Time>, pilot: Res<Pilot>, wall: Re
     let round = (round + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
     let up = d.y.asin() - now.y.asin();
     let dt = time.delta_secs();
-    // eased, as a careful hand would
-    let quick = if fire { 6.0 } else { 1.9 };
-    let ease = 1.0 - (-quick * dt).exp();
-    sticks.turn = (Vec2::new(round, up) * ease).clamp_length_max(1.3 * dt);
+    // eased in as well as out, as a careful hand would: a turn that starts at
+    // once is a jolt
+    let (quick, soft) = if fire { (3.0, 9.0) } else { (1.5, 3.5) };
+    let want = (Vec2::new(round, up) * quick).clamp_length_max(0.8);
+    let turning = part.turning + (want - part.turning) * (1.0 - (-soft * dt).exp());
+    part.turning = turning;
+    sticks.turn = turning * dt;
     sticks.fire = fire && t > 10.6;
 }
 
