@@ -1,0 +1,110 @@
+//! Above Mercy: hold a failing dam together from a jetpack.
+
+mod air;
+mod load;
+mod look;
+
+use bevy::app::ScheduleRunnerPlugin;
+use bevy::camera::{Exposure, Hdr, RenderTarget};
+use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
+use bevy::post_process::bloom::{Bloom, BloomCompositeMode, BloomPrefilter};
+use bevy::prelude::*;
+use bevy::render::render_resource::{TextureFormat, TextureUsages};
+use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+use bevy::window::{ExitCondition, PresentMode, WindowResolution};
+use bevy::winit::WinitPlugin;
+use std::time::Duration;
+
+/// What the command line asked for.
+#[derive(Resource, Clone)]
+struct Asked {
+    size: UVec2,
+    /// Draws without a window, saves this picture and stops.
+    shot: Option<String>,
+    /// How many frames to draw first.
+    after: u32,
+    /// Where the camera is and what it looks at, in the bake's own terms
+    /// (z up), and its lens in millimetres.
+    view: [f32; 7],
+    exposure: f32,
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let opt = |k: &str| args.iter().find_map(|a| a.strip_prefix(&format!("--{k}=")).map(str::to_string));
+    let mut view = [345.0, -75.0, 262.0, 10.0, 10.0, 150.0, 19.0];
+    if let Some(v) = opt("view") {
+        v.split(',').zip(&mut view).for_each(|(s, d)| *d = s.trim().parse().unwrap_or(*d));
+    }
+    let size = opt("size").and_then(|s| s.split_once('x').and_then(|(w, h)| Some(UVec2::new(w.parse().ok()?, h.parse().ok()?)))).unwrap_or(UVec2::new(1920, 1080));
+    let asked = Asked {
+        size,
+        shot: opt("shot"),
+        after: opt("after").and_then(|v| v.parse().ok()).unwrap_or(4),
+        view,
+        exposure: opt("exposure").and_then(|v| v.parse().ok()).unwrap_or(-2.65),
+    };
+    let mut app = App::new();
+    let mut plugins = DefaultPlugins.build();
+    if asked.shot.is_some() {
+        plugins = plugins.set(WindowPlugin { primary_window: None, exit_condition: ExitCondition::DontExit, ..default() }).disable::<WinitPlugin>();
+        app.add_plugins(ScheduleRunnerPlugin::run_loop(Duration::ZERO));
+    } else {
+        plugins = plugins.set(WindowPlugin {
+            primary_window: Some(Window { title: "Above Mercy".into(), resolution: WindowResolution::new(size.x, size.y), present_mode: PresentMode::Fifo, ..default() }),
+            ..default()
+        });
+    }
+    app.insert_resource(ClearColor(Color::BLACK))
+        .insert_resource(look::ScanSize(opt("scans").and_then(|v| v.parse().ok()).unwrap_or(2048)))
+        .insert_resource(asked)
+        .add_plugins(plugins)
+        .add_plugins((look::plugin, air::plugin))
+        .add_systems(Startup, camera)
+        .add_systems(Update, shot.run_if(|a: Res<Asked>| a.shot.is_some()))
+        .run();
+}
+
+/// The bake's z-up places in the game's y-up world.
+pub fn turned(x: f32, y: f32, z: f32) -> Vec3 {
+    Vec3::new(x, z, -y)
+}
+
+#[derive(Resource)]
+struct Shot(Handle<Image>);
+
+fn camera(mut commands: Commands, asked: Res<Asked>, mut images: ResMut<Assets<Image>>) {
+    let v = asked.view;
+    let aspect = asked.size.x as f32 / asked.size.y as f32;
+    let fov = 2.0 * (18.0 / v[6] / aspect).atan();
+    let mut cam = commands.spawn((
+        Camera3d::default(),
+        Hdr,
+        Msaa::Off,
+        Projection::Perspective(PerspectiveProjection { fov, aspect_ratio: aspect, near: 0.1, far: 60000.0, ..default() }),
+        Transform::from_translation(turned(v[0], v[1], v[2])).looking_at(turned(v[3], v[4], v[5]), Vec3::Y),
+        // light in the bake's own units; the grade does the exposure
+        Exposure { ev100: -(1.2f32.log2()) },
+        Tonemapping::None,
+        DebandDither::Disabled,
+        Bloom { intensity: 0.06, low_frequency_boost: 0.5, prefilter: BloomPrefilter { threshold: 0.0, threshold_softness: 0.0 }, composite_mode: BloomCompositeMode::EnergyConserving, ..default() },
+        air::Air { haze: Vec4::new(2.2e-4, 1.0 / 300.0, 1.0, 0.0), ..default() },
+        air::Grade::film(asked.exposure),
+    ));
+    if asked.shot.is_some() {
+        let mut im = Image::new_target_texture(asked.size.x, asked.size.y, TextureFormat::Rgba8UnormSrgb, None);
+        im.texture_descriptor.usage |= TextureUsages::COPY_SRC;
+        let h = images.add(im);
+        cam.insert(RenderTarget::Image(h.clone().into()));
+        commands.insert_resource(Shot(h));
+    }
+}
+
+fn shot(mut commands: Commands, asked: Res<Asked>, target: Res<Shot>, mut frame: Local<u32>, waiting: Query<&Screenshot>, mut exit: MessageWriter<AppExit>) {
+    *frame += 1;
+    if *frame == asked.after {
+        commands.spawn(Screenshot::image(target.0.clone())).observe(save_to_disk(asked.shot.clone().unwrap()));
+    } else if *frame > asked.after + 2 && waiting.is_empty() {
+        exit.write(AppExit::Success);
+    }
+}

@@ -1,0 +1,107 @@
+// The lake and the river: ripples as slopes, the sky and the canyon walls in
+// them (the walls found by walking the map from above), and the sun's glitter.
+import bevy_pbr::render::mesh_view_bindings::view;
+
+@group(3) @binding(0) var<uniform> env: Env;
+@group(3) @binding(1) var sky: texture_2d<f32>;
+@group(3) @binding(2) var sky_sampler: sampler;
+@group(3) @binding(3) var above: texture_2d<f32>;
+@group(3) @binding(4) var smp: sampler;
+@group(3) @binding(5) var sun_map: texture_3d<f32>;
+@group(3) @binding(6) var light_map: texture_3d<f32>;
+
+struct In {
+    @location(0) position: vec3<f32>,
+};
+struct Out {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) p: vec3<f32>,
+};
+@vertex
+fn vertex(v: In) -> Out {
+    var o: Out;
+    o.p = v.position;
+    o.clip = view.clip_from_world * vec4(v.position, 1.0);
+    return o;
+}
+fn map_uv(p: vec2<f32>) -> vec2<f32> {
+    return vec2((p.x + 1700.0) / 2200.0, (p.y + 1100.0) / 2200.0);
+}
+fn waves(p: vec2<f32>, t: f32, px: f32, calm: f32) -> vec3<f32> {
+    // slope, and how much slope is lost to waves too small to see
+    var g = vec2(0.0);
+    var lost = 0.0;
+    var f = 0.028;
+    var a = 0.045;
+    let wind = normalize(vec2(0.8, 0.35));
+    for (var i = 0; i < 9; i++) {
+        let r = f32(i) * 1.9;
+        let c = cos(r * 0.23) ;
+        let s = sin(r * 0.23);
+        let q = vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+        let speed = sqrt(9.8 / f) * 0.13;
+        let n = noise2(q * f * vec2(1.0, 1.55) + wind * t * speed * f + r);
+        let keep = 1.0 - smoothstep(0.18, 0.6, px * f);
+        let d = vec2(c * n.y + s * n.z * 1.55, -s * n.y + c * n.z * 1.55) * a;
+        g += d * keep;
+        lost += a * a * 0.16 * (1.0 - keep);
+        f *= 1.93;
+        a *= 0.92;
+    }
+    return vec3(g * calm, lost * calm * calm);
+}
+@fragment
+fn fragment(i: Out) -> @location(0) vec4<f32> {
+    let p = i.p;
+    let t = env.sun.w;
+    let to = view.world_position.xyz - p;
+    let dist = length(to);
+    let v = to / dist;
+    let river = p.y < 100.0;
+    let px = length(fwidth(p.xz));
+    // gusts darken the water in patches
+    let gust = 0.55 + 0.7 * smoothstep(-0.3, 0.5, noise2(p.xz / 210.0 + t * 0.012).x + 0.5 * noise2(p.xz / 70.0 - t * 0.02).x);
+    let w = waves(p.xz, t, px, select(gust, 2.6, river));
+    let n = normalize(vec3(-w.x, 1.0, -w.y));
+    let rough = sqrt(0.02 * 0.02 + w.z * 2.0);
+    var r = reflect(-v, n);
+    r.y = max(r.y, 0.02);
+    r = normalize(r);
+    let nv = max(dot(n, v), 0.02);
+    // rough water at a slant shows its near faces, so it never mirrors fully
+    let fr = 0.02 + 0.98 * pow(1.0 - nv, 5.0) / (1.0 + 8.0 * rough);
+    var back = sky_at(sky, sky_sampler, r, 1.5 + rough * 14.0);
+    if !river {
+        // walk away over the map until the canyon stands in the way
+        var s = 6.0 + dist * 0.01;
+        for (var k = 0; k < 26; k++) {
+            let q = p + r * s;
+            let m = textureSampleLevel(above, smp, map_uv(q.xz), 0.0);
+            if m.a > q.y {
+                back = m.rgb * 0.92;
+                break;
+            }
+            s *= 1.19;
+            if q.y > 900.0 { break; }
+        }
+    } else {
+        back = mix(back, textureSampleLevel(light_map, smp, (p + vec3(0.0, 12.0, 0.0) - env.grid.xyz) / env.grid.w / env.cells.xyz, 0.0).rgb, 0.55);
+    }
+    let g = (p + vec3(0.0, 3.0, 0.0) - env.grid.xyz) / env.grid.w / env.cells.xyz;
+    var sun = 1.0;
+    if all(g > vec3(0.0)) && all(g < vec3(1.0)) { sun = textureSampleLevel(sun_map, smp, g, 0.0).r; }
+    let amb = textureSampleLevel(light_map, smp, clamp(g, vec3(0.0), vec3(1.0)), 0.0).rgb;
+    // the light that comes back up out of deep water
+    let deep = select(vec3(0.010, 0.030, 0.034), vec3(0.030, 0.045, 0.040), river);
+    let body = deep * (amb * 1.2 + env.sun_color.rgb * sun * 0.12);
+    var c = mix(body, back, fr);
+    c += ggx(n, v, env.sun.xyz, max(sqrt(rough), 0.09), vec3(0.02)) * env.sun_color.rgb * sun;
+    if river {
+        // white water below the falls
+        let f = noise2(vec2(p.x * 0.10 - t * 1.1, p.z * 0.22)).x + 0.6 * noise2(vec2(p.x * 0.33 - t * 2.0, p.z * 0.6)).x + 0.4 * noise2(vec2(p.x * 1.1 - t * 3.0, p.z * 1.6)).x;
+        let near = 1.0 - smoothstep(130.0, 420.0, p.x);
+        let k = smoothstep(0.25 - near * 0.45, 0.75 - near * 0.3, f);
+        c = mix(c, vec3(0.78, 0.8, 0.8) / PI * (amb * PI + env.sun_color.rgb * sun * 0.5), k * 0.85);
+    }
+    return vec4(c, 1.0);
+}
