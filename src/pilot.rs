@@ -141,7 +141,7 @@ pub fn plugin(app: &mut App) {
 }
 
 fn picture(name: &str, size: u32) -> Image {
-    let mut im = image::open(load::assets().join(name)).unwrap_or_else(|e| panic!("{name}: {e}")).to_rgba8();
+    let mut im = load::picture(name).to_rgba8();
     if im.width() > size {
         im = image::imageops::resize(&im, size, size, image::imageops::FilterType::Triangle);
     }
@@ -226,7 +226,7 @@ pub struct Sticks {
     pub fire: bool,
 }
 
-fn read(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<ButtonInput<MouseButton>>, moved: Res<AccumulatedMouseMotion>, pads: Query<&Gamepad>, mut sticks: ResMut<Sticks>) {
+fn read(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<ButtonInput<MouseButton>>, moved: Res<AccumulatedMouseMotion>, pads: Query<&Gamepad>, mut sticks: ResMut<Sticks>, touch: Option<Res<crate::touch::Touch>>) {
     let dt = time.delta_secs().min(0.05);
     let key = |a: KeyCode| keys.pressed(a) as i32 as f32;
     let mut go = Vec3::new(key(KeyCode::KeyD) - key(KeyCode::KeyA), key(KeyCode::Space) - key(KeyCode::ControlLeft).max(key(KeyCode::KeyC)), key(KeyCode::KeyW) - key(KeyCode::KeyS));
@@ -240,6 +240,11 @@ fn read(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<ButtonInput
         go.y += pad.pressed(GamepadButton::South) as i32 as f32 + pad.get(GamepadButton::LeftTrigger2).unwrap_or(0.0) - pad.pressed(GamepadButton::East) as i32 as f32;
         turn += Vec2::new(-curve(r.x) * 2.3, curve(r.y) * 1.6) * dt;
         fire |= pad.get(GamepadButton::RightTrigger2).unwrap_or(0.0) > 0.3;
+    }
+    if let Some(t) = touch {
+        go += Vec3::new(t.go.x, t.up as i32 as f32 - t.down as i32 as f32, t.go.y);
+        turn += t.turn;
+        fire |= t.fire;
     }
     *sticks = Sticks { go, turn, fire };
 }

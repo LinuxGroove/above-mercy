@@ -20,6 +20,7 @@ pub const BENT: MeshVertexAttribute = MeshVertexAttribute::new("Bent", 988_540_1
 pub const MAKE: MeshVertexAttribute = MeshVertexAttribute::new("Make", 988_540_105, VertexFormat::Unorm8x4);
 
 /// Where the game's files are: beside the program, or the source's own.
+#[cfg_attr(target_os = "android", allow(dead_code))]
 pub fn assets() -> PathBuf {
     if let Some(d) = std::env::var_os("ABOVE_MERCY_ASSETS") {
         return d.into();
@@ -29,8 +30,30 @@ pub fn assets() -> PathBuf {
 }
 
 pub fn bytes(name: &str) -> Vec<u8> {
-    let path = assets().join(name);
-    std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    read(name).unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+
+/// A file of the game's, by its place under assets/. On Android the files
+/// are in the APK, which only Android's asset manager can open.
+#[cfg(not(target_os = "android"))]
+fn read(name: &str) -> std::io::Result<Vec<u8>> {
+    std::fs::read(assets().join(name))
+}
+
+#[cfg(target_os = "android")]
+fn read(name: &str) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let app = bevy::android::ANDROID_APP.get().expect("the Android app");
+    let path = std::ffi::CString::new(name).expect("a plain file name");
+    let mut asset = app.asset_manager().open(&path).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "not in the APK"))?;
+    let mut out = Vec::new();
+    asset.read_to_end(&mut out)?;
+    Ok(out)
+}
+
+/// A picture of the game's, by its place under assets/.
+pub fn picture(name: &str) -> image::DynamicImage {
+    image::load_from_memory(&bytes(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
 fn u32_at(b: &[u8], at: &mut usize) -> usize {
@@ -131,10 +154,8 @@ const SCANS: [&str; 7] = ["rock_face_03", "rock_boulder_dry", "cliff_side", "dry
 /// The scans as two stacks: colour against each one's middle tone (half is
 /// the middle), and shape (which way it leans, height and roughness).
 pub fn scans(size: u32) -> (Image, Image) {
-    let dir = assets().join("scans");
     let open = |id: &str, what: &str, ext: &str| {
-        let p = dir.join(format!("{id}_{what}.{ext}"));
-        let im = image::open(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+        let im = picture(&format!("scans/{id}_{what}.{ext}"));
         if im.width() == size { im } else { im.resize_exact(size, size, image::imageops::FilterType::Triangle) }
     };
     let layers: Vec<(Vec<u8>, Vec<u8>, u32)> = std::thread::scope(|s| {

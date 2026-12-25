@@ -22,6 +22,8 @@ tools/bake/all.sh WORK 40                              # bakes the light, meshes
 | Path | What |
 |---|---|
 | `src/cracks.rs` | `Wall`: the dam's troubles with no nodes and nothing drawn. Cracks find their way through `bake/dam_give.png`, open, fork and leak; grout stops them; the damage and wet maps the shaders read |
+| `src/lib.rs`, `src/main.rs` | The game is a library (`main` is also Android's entry point, `#[bevy_main]`); `main.rs` just calls it. Phones default to 1024 scans and 300 spray |
+| `src/touch.rs` | Touch controls (stick, drag to look, Grout/Up/Down); shown on Android, or after a first touch, or with `--touch` for a picture. `android/` is the Gradle project; `.github/workflows/android.yml` builds the APK |
 | `src/pilot.rs` | `Pilot` (flying, the lance, the camera), `Sticks` (what the player asks for, from any device), the suit, flames and grout jet |
 | `src/film.rs` | The stand-in pilot, flying through `Sticks` as a player does |
 | `src/look.rs`, `src/load.rs` | The canyon, `Env` (the sun and the pilot, for every shader), loading bakes and scans |

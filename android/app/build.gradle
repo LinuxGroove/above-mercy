@@ -1,0 +1,32 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.linuxgroove.abovemercy'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.linuxgroove.abovemercy'
+        minSdk 29
+        targetSdk 35
+        versionCode 1
+        versionName (System.getenv('VERSION_NAME') ?: '0.1.0')
+        ndk { abiFilters 'arm64-v8a' }
+    }
+    buildTypes {
+        release {
+            // signed with the debug key until there is a release key; fine for trying it
+            signingConfig signingConfigs.debug
+            minifyEnabled false
+        }
+    }
+    // the game's assets are already compressed pictures and packed meshes
+    androidResources {
+        noCompress += ['jpg', 'png', 'mesh', 'rgba', 'r8', 'rg8', 'rgb9e5', 'rgba16f', 'lut', 'ttf']
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.games:games-activity:3.0.5'
+}

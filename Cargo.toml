@@ -5,6 +5,10 @@ edition = "2024"
 license = "AGPL-3.0-or-later"
 description = "Hold a failing dam together from a jetpack, for as long as you can"
 
+[lib]
+name = "above_mercy"
+crate-type = ["lib", "cdylib"]
+
 [dependencies]
 bevy = { version = "0.20.1", features = ["jpeg", "bevy_solari"] }
 bytemuck = { version = "1", features = ["derive"] }
@@ -12,6 +16,10 @@ half = { version = "2", features = ["bytemuck"] }
 image = { version = "*", default-features = false, features = ["jpeg", "png"] }
 zstd = "0.13"
 wgpu = { version = "30", default-features = false }
+
+# Android runs it through GameActivity (see android/)
+[target.'cfg(target_os = "android")'.dependencies]
+bevy = { version = "0.20.1", features = ["android-game-activity"] }
 
 [profile.dev]
 opt-level = 1
