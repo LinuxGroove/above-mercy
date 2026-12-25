@@ -26,6 +26,7 @@ tools/bake/all.sh WORK 40                              # bakes the light, meshes
 | `src/lib.rs`, `src/main.rs` | The game as a library (`run()`, the command line, the app), and the program that calls it; Android loads the library its own way (`crates/android`) |
 | `src/cracks.rs` | `Wall`: the dam's troubles with no nodes and nothing drawn. Cracks find their way through `bake/dam_give.png`, open, fork and leak; grout stops them; the damage and wet maps the shaders read |
 | `src/pilot.rs` | `Pilot` (flying, the lance, the camera), `Sticks` (what the player asks for, from any device), the suit, flames and grout jet |
+| `src/pack.rs`, `tools/bake/pilot.py` | What the jetpack's sixteen parts are doing (nozzles, turbines, outer engines, air brakes, fins, side jets, starting up, the afterburners that light after a second of full stick), with nothing drawn, and the bake that splits them. `--view=... --flying=right,up,ahead,speed,turning,boost,seconds-on` poses it close by for a picture |
 | `src/solid.rs`, `tools/bake/solid.py` | What the pilot and the camera can't go through: the dam as sums, everything else as a baked field of distances (`bake/solid.z`; bake it again after moving anything built) |
 | `src/story.rs` | Round a flight: the opening over Mercy, following the water into town once the dam goes, the time, and another go (`--scene=opening\|street\|shops\|end:seconds` with `--hud`) |
 | `src/hints.rs` | How to fly, on the screen until each control has been used, and the list on the pause page |

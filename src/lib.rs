@@ -10,6 +10,7 @@ mod hints;
 mod hud;
 mod load;
 mod look;
+mod pack;
 mod pause;
 mod pilot;
 mod smooth;
@@ -161,7 +162,23 @@ pub fn run() {
         .insert_resource(wall)
         .insert_resource(if asked.shot.is_some() && film.is_none() {
             let v = asked.view;
-            pilot::Pilot::posed(turned(v[0], v[1], v[2]), turned(v[3], v[4], v[5]))
+            let mut p = pilot::Pilot::posed(turned(v[0], v[1], v[2]), turned(v[3], v[4], v[5]));
+            // what the pack thinks it's doing: pushed right, up, ahead, how
+            // fast ahead, turning, afterburners, and seconds since it started
+            if let Some(f) = opt("flying") {
+                let f: Vec<f32> = f.split(',').map(|n| n.parse().expect("--flying=right,up,ahead,speed,turning,boost,on")).collect();
+                p.pretend = Some(pack::Feel { push: Vec3::new(f[0], f[1], f[2]), speed: Vec3::Z * f[3], turning: f[4], thrust: 0.55 + 0.35 * (f[1].max(0.0) + f[2].abs()) / 20.0, held: f[5] });
+                let feel = p.pretend.unwrap();
+                for _ in 0..240 {
+                    p.pack.burning(f[5] > 0.5, 1.0 / 60.0);
+                    p.pack.step(feel, 1.0 / 60.0);
+                }
+                p.pack.on = f[6];
+                p.thrust = feel.thrust;
+                // close by, in the middle of the picture
+                p.at = turned(v[0], v[1], v[2]) + (turned(v[3], v[4], v[5]) - turned(v[0], v[1], v[2])).normalize() * 3.0;
+            }
+            p
         } else {
             if film.is_some() { pilot::Pilot::new(Vec3::new(342.0, 262.0, 76.0), Vec2::new(1.33, -0.3)) } else { pilot::Pilot::new(Vec3::new(150.0, 160.0, 20.0), Vec2::new(1.4, -0.1)) }
         })

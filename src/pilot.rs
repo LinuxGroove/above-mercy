@@ -16,6 +16,7 @@ use crate::breach::Breach;
 use crate::cracks::{Wall, on_face};
 use crate::load;
 use crate::look::{Env, Maps, shader, sun};
+use crate::pack::{self, Feel, Pack};
 use crate::solid::Solid;
 
 const SHADE: Handle<Shader> = bevy::asset::uuid_handle!("6e0a1f0e-3a43-4c0a-9a0f-0d5d1f0c7a08");
@@ -48,6 +49,9 @@ pub struct PilotMaterial {
     above: Handle<Image>,
     #[uniform(11)]
     pose: Vec4,
+    /// How wide the nozzles stand, how hot they are, and the beacon.
+    #[uniform(12)]
+    pack: Vec4,
 }
 
 impl Material for PilotMaterial {
@@ -60,7 +64,7 @@ impl Material for PilotMaterial {
     fn specialize(_: &MaterialPipeline, d: &mut RenderPipelineDescriptor, layout: &MeshVertexBufferLayoutRef, _: MaterialPipelineKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
         if !d.label.as_ref().is_some_and(|l| l.contains("prepass")) {
             d.primitive.cull_mode = None;
-            d.vertex.buffers = vec![layout.0.get_layout(&[Mesh::ATTRIBUTE_POSITION.at_shader_location(0), Mesh::ATTRIBUTE_UV_0.at_shader_location(1)])?];
+            d.vertex.buffers = vec![layout.0.get_layout(&[Mesh::ATTRIBUTE_POSITION.at_shader_location(0), Mesh::ATTRIBUTE_UV_0.at_shader_location(1), Mesh::ATTRIBUTE_NORMAL.at_shader_location(2)])?];
         }
         Ok(())
     }
@@ -122,14 +126,30 @@ pub struct Pilot {
     arm: f32,
     /// Holds everything where the first mockup has it.
     pub posed: bool,
+    /// What the jetpack's parts are doing, and for a picture, what to pretend
+    /// it feels.
+    pub pack: Pack,
+    pub pretend: Option<Feel>,
     /// Not in the picture at all.
     pub away: bool,
 }
 
+/// One of the pieces the pilot is made of, by its number in the pack.
 #[derive(Component)]
-pub struct Body;
+pub struct Body(usize);
+/// Where an engine's flame comes out and how wide, and which it is.
 #[derive(Component)]
-pub struct Nozzle(Vec3, f32);
+pub struct Nozzle(Vec3, f32, usize);
+/// A side jet: where it is, which way it blows and which of the ways that is.
+#[derive(Component)]
+pub struct Puff(Vec3, Vec3, usize, usize);
+/// Vapor off a fin's tip.
+#[derive(Component)]
+pub struct Vapor(Vec3, usize);
+
+/// What each part turns about, and which way up the pack sits.
+#[derive(Resource)]
+pub struct Joints(Vec<Vec3>, Vec3);
 #[derive(Component)]
 pub struct Stream;
 
@@ -159,16 +179,31 @@ fn picture(name: &str, size: u32) -> Image {
     out
 }
 
-fn model(name: &str) -> Mesh {
+/// The pilot's pieces, and what they turn about.
+fn model(name: &str) -> (Vec<Mesh>, Joints) {
+    const CORNER: usize = 32;
     let raw = zstd::decode_all(&load::bytes(name)[..]).expect("a packed model");
     let n = |o: usize| u32::from_le_bytes(raw[o..o + 4].try_into().unwrap()) as usize;
-    let (v, i) = (n(0), n(4));
-    let f: Vec<f32> = raw[8..8 + v * 20].chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect();
-    let index: Vec<u32> = raw[8 + v * 20..8 + v * 20 + i * 4].chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
-    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, f.chunks_exact(5).map(|c| [c[0], c[1], c[2]]).collect::<Vec<_>>())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, f.chunks_exact(5).map(|c| [c[3], c[4]]).collect::<Vec<_>>())
-        .with_inserted_indices(Indices::U32(index))
+    let f = |o: usize| f32::from_le_bytes(raw[o..o + 4].try_into().unwrap());
+    let three = |o: usize| [f(o), f(o + 4), f(o + 8)];
+    let (mut meshes, mut about, mut up, mut o) = (Vec::new(), Vec::new(), Vec3::Y, 4);
+    for _ in 0..n(0) {
+        about.push(Vec3::from(three(o)));
+        up = Vec3::from(three(o + 12)).normalize();
+        let (v, i) = (n(o + 24), n(o + 28));
+        o += 32;
+        let corner = |k: usize| o + k * CORNER;
+        let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, (0..v).map(|k| three(corner(k))).collect::<Vec<_>>())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, (0..v).map(|k| [f(corner(k) + 12), f(corner(k) + 16)]).collect::<Vec<_>>())
+            // how it moves as the nozzles open
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, (0..v).map(|k| three(corner(k) + 20)).collect::<Vec<_>>())
+            .with_inserted_indices(Indices::U32((0..i).map(|k| n(o + v * CORNER + k * 4) as u32).collect()));
+        o += v * CORNER + i * 4;
+        meshes.push(mesh);
+    }
+    assert_eq!(meshes.len(), pack::PARTS, "the bake has other parts");
+    (meshes, Joints(about, up))
 }
 
 fn strip() -> Mesh {
@@ -200,14 +235,31 @@ fn build(
         light: maps.air_light.clone(),
         above: maps.above.clone(),
         pose: Vec4::ZERO,
+        pack: Vec4::ZERO,
     });
-    commands.spawn((Body, Mesh3d(meshes.add(model("bake/pilot.pmesh"))), MeshMaterial3d(suit), Transform::default(), NoFrustumCulling));
+    let (parts, joints) = model("bake/pilot.pmesh");
+    for (k, mesh) in parts.into_iter().enumerate() {
+        commands.spawn((Body(k), Mesh3d(meshes.add(mesh)), MeshMaterial3d(suit.clone()), Transform::default(), NoFrustumCulling));
+    }
     let strip = meshes.add(strip());
     let line = (NoFrustumCulling, NotShadowCaster, NotShadowReceiver);
     for (k, (x, y, z, r)) in [(0.275, 0.985, 0.28, 0.096), (-0.275, 0.985, 0.28, 0.096), (0.455, 0.985, 0.235, 0.066), (-0.455, 0.985, 0.235, 0.066)].into_iter().enumerate() {
         let m = flames.add(FlameMaterial { env: *env, how: Vec4::new(1.0, 0.0, k as f32 * 3.7, 1.0) });
-        commands.spawn((Nozzle(Vec3::new(x, y, z), r), Mesh3d(strip.clone()), MeshMaterial3d(m), Transform::default(), line.clone()));
+        commands.spawn((Nozzle(Vec3::new(x, y, z), r, k), Mesh3d(strip.clone()), MeshMaterial3d(m), Transform::default(), line.clone()));
     }
+    // the side jets, two on each outer engine, and the fins' tips
+    for k in 0..2 {
+        let side = 1.0 - 2.0 * k as f32;
+        let at = joints.0[pack::OUTER_FAN + k] + joints.1 * 0.075;
+        for (out, way) in [(Vec3::X * side, k), (Vec3::Z, 2), (Vec3::NEG_Z, 3)] {
+            let m = flames.add(FlameMaterial { env: *env, how: Vec4::new(0.0, 2.0, (k * 3 + way) as f32 * 5.1, 1.0) });
+            commands.spawn((Puff(at + out * 0.08, out, way, pack::OUTER + k), Mesh3d(strip.clone()), MeshMaterial3d(m), Transform::default(), Visibility::Hidden, line.clone()));
+        }
+        let m = flames.add(FlameMaterial { env: *env, how: Vec4::new(0.0, 3.0, k as f32 * 3.3, 1.0) });
+        let tip = joints.0[pack::FIN + k] + Vec3::X * side * 0.165 - joints.1 * 0.12;
+        commands.spawn((Vapor(tip, pack::FIN + k), Mesh3d(strip.clone()), MeshMaterial3d(m), Transform::default(), Visibility::Hidden, line.clone()));
+    }
+    commands.insert_resource(joints);
     let m = flames.add(FlameMaterial { env: *env, how: Vec4::new(0.0, 1.0, 1.0, 1.0) });
     commands.spawn((Stream, Mesh3d(strip), MeshMaterial3d(m), Transform::default(), Visibility::Hidden, line));
     // only the pilot is lit by this; the canyon has its light baked
@@ -259,6 +311,10 @@ pub fn read(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<ButtonI
 pub fn fly(time: Res<Time>, sticks: Res<Sticks>, solid: Res<Solid>, breach: Res<Breach>, mut pilot: ResMut<Pilot>, mut wall: ResMut<Wall>) {
     let dt = time.delta_secs().min(0.05);
     if pilot.posed {
+        if let Some(f) = pilot.pretend {
+            pilot.pack.burning(f.held > 0.5, dt);
+            pilot.pack.step(f, dt);
+        }
         return;
     }
     let Sticks { go, turn, fire } = *sticks;
@@ -267,7 +323,9 @@ pub fn fly(time: Res<Time>, sticks: Res<Sticks>, solid: Res<Solid>, breach: Res<
     let flat = Vec3::new(-pilot.look.x.sin(), 0.0, -pilot.look.x.cos());
     let right = Vec3::new(-flat.z, 0.0, flat.x);
     let push = (right * go.x + flat * go.z).clamp_length_max(1.0);
-    let want = push * 24.0 + Vec3::Y * go.y.clamp(-1.0, 1.0) * 15.0;
+    // hold it hard over and the afterburners light
+    let boost = pilot.pack.burning(push.length() > 0.93, dt);
+    let want = push * (24.0 + 10.0 * boost) + Vec3::Y * go.y.clamp(-1.0, 1.0) * 15.0;
     // quick to push off, slower to coast to a stop
     let grip = if go.length_squared() > 0.01 { 2.4 } else { 1.5 };
     let was = pilot.vel;
@@ -287,6 +345,10 @@ pub fn fly(time: Res<Time>, sticks: Res<Sticks>, solid: Res<Solid>, breach: Res<
     pilot.legs = pilot.legs.lerp(-lean * 0.7, 1.0 - (-2.6 * dt).exp());
     let thrust = (0.62 + force.length() * 0.012 + pilot.vel.y.max(0.0) * 0.02).min(1.25);
     pilot.thrust += (thrust - pilot.thrust) * (1.0 - (-9.0 * dt).exp());
+    let own = |v: Vec3| Vec3::new(v.dot(right), v.y, v.dot(flat));
+    let turning = if dt > 0.0 { turn.x / dt } else { 0.0 };
+    let feel = Feel { push: own(force).clamp_length_max(60.0), speed: own(pilot.vel), turning: turning.clamp(-2.5, 2.5), thrust: pilot.thrust, held: boost };
+    pilot.pack.step(feel, dt);
     // where the lance points: from the eye, onto the wall
     let (eye, dir) = (eye(&pilot), ahead(pilot.look));
     pilot.aim = None;
@@ -346,10 +408,13 @@ pub fn wear(
     mut env: ResMut<Env>,
     mut suits: ResMut<Assets<PilotMaterial>>,
     mut flames: ResMut<Assets<FlameMaterial>>,
-    mut body: Query<(&mut Transform, &MeshMaterial3d<PilotMaterial>), With<Body>>,
+    joints: Res<Joints>,
+    time: Res<Time>,
+    mut body: Query<(&Body, &mut Transform, &MeshMaterial3d<PilotMaterial>)>,
     mut nozzles: Query<(&Nozzle, &mut Transform, &MeshMaterial3d<FlameMaterial>), (Without<Body>, Without<Stream>)>,
-    mut parts: Query<&mut Visibility, (Or<(With<Body>, With<Nozzle>)>, Without<Stream>)>,
-    mut stream: Query<(&mut Transform, &mut Visibility, &MeshMaterial3d<FlameMaterial>), (With<Stream>, Without<Body>)>,
+    mut wisps: Query<(Option<&Puff>, Option<&Vapor>, &mut Transform, &mut Visibility, &MeshMaterial3d<FlameMaterial>), (Or<(With<Puff>, With<Vapor>)>, Without<Body>, Without<Nozzle>, Without<Stream>)>,
+    mut parts: Query<&mut Visibility, (Or<(With<Body>, With<Nozzle>)>, Without<Stream>, Without<Puff>, Without<Vapor>)>,
+    mut stream: Query<(&mut Transform, &mut Visibility, &MeshMaterial3d<FlameMaterial>), (With<Stream>, Without<Body>, Without<Puff>, Without<Vapor>)>,
 ) {
     let turn = turned(&pilot);
     for mut v in &mut parts {
@@ -358,24 +423,59 @@ pub fn wear(
     if pilot.away {
         env.pilot = Vec4::ZERO;
         env.flame = Vec4::ZERO;
+        for (_, _, _, mut v, _) in &mut wisps {
+            v.set_if_neq(Visibility::Hidden);
+        }
         return;
     }
     env.pilot = pilot.at.extend(1.0);
-    env.flame = Vec4::new(0.42, 0.55, 1.0, 26.0 * pilot.thrust);
+    let pack = &pilot.pack;
+    let (open, heat) = pack.nozzles(pilot.thrust);
+    let burn = pilot.thrust * (1.0 + 0.55 * pack.boost);
+    let inner = (pack.lit(0).0 + pack.lit(1).0) * 0.5;
+    env.flame = Vec4::new(0.42, 0.55, 1.0, 26.0 * burn * inner);
     let put = |p: Vec3| pilot.at + turn * (p - MIDDLE);
-    for (mut t, m) in &mut body {
-        *t = Transform::from_translation(put(Vec3::ZERO)).with_rotation(turn);
-        if let Some(mut m) = suits.get_mut(&m.0) {
+    let whole = Transform::from_translation(put(Vec3::ZERO)).with_rotation(turn);
+    let moved: Vec<Transform> = (0..pack::PARTS).map(|k| pack.place(k, &joints.0, joints.1)).collect();
+    let blink = (time.elapsed_secs() * 0.8).fract();
+    let beacon = 0.25 + 1.3 * (-(blink * 7.0 - 1.0).powi(2)).exp();
+    for (part, mut t, m) in &mut body {
+        *t = whole * moved[part.0];
+        if part.0 == 0
+            && let Some(mut m) = suits.get_mut(&m.0)
+        {
             m.env = *env;
             m.pose = Vec4::new(pilot.legs.y, pilot.legs.x, pilot.thrust, pilot.tank);
+            m.pack = Vec4::new(open, heat, beacon, 0.0);
         }
     }
     for (n, mut t, m) in &mut nozzles {
-        let long = n.1 * (9.0 + 9.0 * pilot.thrust);
-        *t = Transform::from_translation(put(n.0)).with_rotation(turn).with_scale(Vec3::new(n.1 * 2.6, long, 1.0));
+        let (much, cold) = pack.lit(n.2);
+        let hard = burn * much;
+        let part = [pack::NOZZLE, pack::NOZZLE + 1, pack::OUTER_NOZZLE, pack::OUTER_NOZZLE + 1][n.2];
+        let long = n.1 * (9.0 + 9.0 * hard + 14.0 * pack.boost);
+        *t = (whole * moved[part] * Transform::from_translation(n.0)).with_scale(Vec3::new(n.1 * (2.6 + 0.35 * open), long, 1.0));
         if let Some(mut m) = flames.get_mut(&m.0) {
             m.env = *env;
-            m.how.x = pilot.thrust;
+            m.how = Vec4::new(hard, 0.0, m.how.z, cold.max(0.85 * pack.boost));
+        }
+    }
+    for (puff, vapor, mut t, mut seen, m) in &mut wisps {
+        let (much, at, way, size) = if let Some(p) = puff {
+            let much = pack.puffs[p.2];
+            let part = whole * moved[p.3];
+            (much, part.transform_point(p.0), part.rotation * p.1, Vec2::new(0.16, 0.35 + 0.75 * much))
+        } else if let Some(v) = vapor {
+            let speed = pilot.pretend.map_or(pilot.vel, |f| turn * Vec3::new(f.speed.x, f.speed.y, -f.speed.z));
+            (pack.vapor(speed.length()), (whole * moved[v.1]).transform_point(v.0), -speed.normalize_or(Vec3::Z), Vec2::new(0.07, 3.4))
+        } else {
+            continue;
+        };
+        seen.set_if_neq(if much > 0.01 { Visibility::Inherited } else { Visibility::Hidden });
+        *t = Transform::from_translation(at).with_rotation(Quat::from_rotation_arc(Vec3::NEG_Y, way)).with_scale(size.extend(1.0));
+        if let Some(mut m) = flames.get_mut(&m.0) {
+            m.env = *env;
+            m.how.x = much;
         }
     }
     for (mut t, mut seen, m) in &mut stream {
@@ -393,7 +493,7 @@ pub fn wear(
 
 impl Pilot {
     pub fn new(at: Vec3, look: Vec2) -> Pilot {
-        Pilot { at, vel: Vec3::ZERO, look, lean: Vec2::ZERO, legs: Vec2::ZERO, thrust: 0.7, tank: 1.0, firing: false, aim: None, arm: 1.0, posed: false, away: false }
+        Pilot { at, vel: Vec3::ZERO, look, lean: Vec2::ZERO, legs: Vec2::ZERO, thrust: 0.7, tank: 1.0, firing: false, aim: None, arm: 1.0, posed: false, pack: Pack::default(), pretend: None, away: false }
     }
     /// Just as the first mockup has them, for a camera looking from `eye` to `to`.
     pub fn posed(eye: Vec3, to: Vec3) -> Pilot {
@@ -405,6 +505,8 @@ impl Pilot {
         p.legs = Vec2::new(-0.12, -0.08);
         p.thrust = 0.85;
         p.posed = true;
+        p.pack = Pack::running();
+        p.pretend = Some(Feel { thrust: 0.85, ..default() });
         p
     }
 }
