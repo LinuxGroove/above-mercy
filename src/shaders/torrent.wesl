@@ -36,6 +36,10 @@ fn fbm3(p: vec3<f32>, n: i32) -> f32 {
     }
     return s;
 }
+// one round lump after another, 0 in the creases between them
+fn lump(q: vec3<f32>) -> f32 {
+    return 1.0 - exp(-abs(noise3(q) * 2.0 - 1.0) * 3.4);
+}
 struct Bit {
     p: vec3<f32>,
     foam: f32,
@@ -98,17 +102,25 @@ fn rolling(z: f32, s: f32) -> Bit {
     let c = ridden(t, z, s);
     let mid = front_x(t);
     let grown = smoothstep(6.5, 13.0, t);
-    let amp = saturate(s / 6.0) * (1.0 - 0.45 * saturate((s - 60.0) / 200.0));
+    // further back it only runs, brown and streaked
+    let run = smoothstep(55.0, 150.0, s);
+    let amp = saturate(s / 6.0) * (1.0 - 0.72 * run);
     // lumps are left behind slowly and climb the face as they go
     let g = vec3(c.p.x - mid * 0.80, c.p.y - t * 3.2, z);
-    let q1 = abs(fbm3(g / vec3(17.0, 15.0, 17.0) + vec3(0.0, 0.0, t * 0.05), 2)) * 1.25;
-    let q2 = abs(fbm3(g / vec3(6.5, 5.6, 6.5) + vec3(3.0, 0.0, t * 0.13), 2)) * 1.25;
-    let q3 = abs(fbm3(g / vec3(2.4, 2.1, 2.4) + vec3(0.0, 5.0, t * 0.3), 2)) * 1.25;
-    let d = (q1 * 7.5 + q2 * 6.5 * (0.5 + q1 * 1.6) + q3 * 3.6 * (0.4 + q2 * 2.0) - 2.6) * amp;
+    // rolled over on itself: round lumps with sharp creases between them, big
+    // ones carrying smaller ones, all of it bent by slower eddies
+    let e = g / 26.0 + vec3(0.0, 0.0, t * 0.07);
+    let bend = vec3(noise3(e), noise3(e + 31.0), noise3(e + 67.0)) - 0.5;
+    let h = g + bend * vec3(14.0, 14.0, 14.0);
+    let q1 = lump(h / vec3(19.0, 15.0, 19.0) + vec3(0.0, 0.0, t * 0.05));
+    let q2 = lump(h / vec3(7.4, 6.0, 7.4) + vec3(3.0, 0.0, t * 0.12));
+    let q3 = lump(h / vec3(3.1, 2.6, 3.1) + vec3(0.0, 5.0, t * 0.26));
+    let q4 = lump(h / vec3(1.5, 1.3, 1.5) + vec3(7.0, 0.0, t * 0.5));
+    let d = (q1 * 6.6 + q2 * 3.0 * (0.35 + q1) + q3 * 1.25 * (0.3 + q2) + q4 * 0.5 * q3 - 4.6) * amp;
     o.p = c.p + c.n * d;
     o.p.y -= (1.0 - grown) * 30.0;
-    let hollow = saturate(1.0 - q2 * 4.5) * 0.6 + saturate(1.0 - q3 * 5.0) * 0.4;
-    o.foam = clamp(0.62 + s / 60.0 * 0.15 - hollow * 0.60 + 0.65 * fbm3(vec3(z / 9.0, (s - t * 5.0) * 0.35 / 9.0, 4.0), 4), -0.2, 1.3);
+    let hollow = saturate(1.0 - q1 * 1.7) * 0.45 + saturate(1.0 - q2 * 1.6) * 0.40 + saturate(1.0 - q3 * 1.5) * 0.25;
+    o.foam = clamp(0.36 + s / 60.0 * 0.12 - hollow * 0.75 + mix(0.75, 1.1, run) * fbm3(vec3(z / 11.0, (s - t * 5.0) * 0.30 / 11.0, 4.0), 4) - 0.30 * run, -0.4, 1.2);
     o.high = 1.0 - hollow;
     // where the lake is still landing it's its own water
     o.here = select(-1.0, min(c.p.x - 130.0, 20.0), t > 6.5);
@@ -188,12 +200,12 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     let up = select(vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), floor_ || (front && abs(ng.y) > 0.75));
     let tu = normalize(cross(up, ng));
     let tv = cross(ng, tu);
-    let k = i.q.z + (r.x - 0.55) * select(1.15, 1.7, front);
+    let k = i.q.z + (r.x - 0.55) * select(1.15, 2.4, front);
     let white = smoothstep(0.05, 0.75, k);
     var s: Surface;
     s.p = p;
     s.ng = ng;
-    s.n = normalize(ng - (tu * r.y + tv * r.z * 0.42) * mix(0.10, 0.62, white));
+    s.n = normalize(ng - (tu * r.y + tv * r.z * 0.42) * mix(0.10, select(0.62, 1.05, front), white));
     s.albedo = mix(vec3(0.030, 0.056, 0.046), vec3(0.78, 0.775, 0.75), white);
     s.rough = mix(0.10, 0.70, white);
     if front {

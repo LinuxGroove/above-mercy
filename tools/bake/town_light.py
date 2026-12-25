@@ -216,13 +216,15 @@ if __name__ == "__main__":
     # corners buried in the building next door take the light of the ones
     # beside them, or the wall goes dark in teeth along the join
     lit = np.concatenate([I, AO[:, None], BN], 1).astype(np.float64)
+    long = np.linalg.norm(np.ptp(P[inv + nval], axis=1), axis=1) > 2.0
     for _ in range(3):
         dark = lit[:, 3] < 0.006
+        level = lit[:, :3].mean(1)
         s, k = np.zeros((own, 7)), np.zeros(own)
         for q in range(3):
             for o in ((q + 1) % 3, (q + 2) % 3):
                 a, b = inv[:, q] + nval, inv[:, o] + nval
-                g = dark[a] & (lit[b, 3] > 0.02)
+                g = dark[a] & (lit[b, 3] > 0.02) | (level[a] < 0.12) & (level[b] > 0.6) & long
                 np.add.at(s, a[g], lit[b[g]])
                 np.add.at(k, a[g], 1)
         g = k > 0

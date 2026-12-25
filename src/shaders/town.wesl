@@ -143,7 +143,10 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
         // walls and roofs come apart along ragged lines
         let q = p / 1.7;
         let k = noise3(q) * 0.62 + noise3(q * 2.7 + 9.0) * 0.38;
-        if k < gone * 0.70 { discard; }
+        if k < gone * 0.62 { discard; }
+        // and what's pulled out like a sheet has broken instead
+        let far = max(length(dpdx(i.at.xyz)) / max(length(dpdx(p)), 1e-5), length(dpdy(i.at.xyz)) / max(length(dpdy(p)), 1e-5));
+        if far > 1.35 + 0.5 * k { discard; }
     }
     let eye = view.world_position.xyz;
     let v = normalize(eye - i.at.xyz);

@@ -132,5 +132,9 @@ fn flood_mist(p: vec3<f32>, sun: vec3<f32>) -> vec2<f32> {
     let back = max(-u - 10.0, 0.0);
     let rise = 5.0 + 17.0 * tall + 8.0 * (1.0 - exp(-back / 60.0));
     let d = 0.030 * (0.25 + 1.2 * tall) * exp(-max(h, 0.0) / rise) * (1.0 - smoothstep(2.0, 24.0 + 14.0 * tall, u)) * exp(-back / 210.0) * smoothstep(7.0, 14.0, t);
-    return vec2(d, d * rise / max(sun.y, 0.2) * 0.8);
+    // brick and plaster dust where it goes through the shops
+    let row = (abs(p.z + 96.0) - 24.0) / 17.0;
+    let shops = exp(-row * row) * smoothstep(850.0, 890.0, p.x) * smoothstep(30.0, 8.0, u) * smoothstep(-34.0, -6.0, u);
+    let puff = 0.045 * shops * exp(-max(p.y - 9.0, 0.0) / 9.0) * (0.25 + 1.6 * tall);
+    return vec2(d + puff, (d * rise + puff * 9.0) / max(sun.y, 0.2) * 0.8);
 }
