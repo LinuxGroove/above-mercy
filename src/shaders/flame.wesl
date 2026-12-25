@@ -36,12 +36,20 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     let t = env.sun.w;
     let l = i.q.y;
     if how.y > 0.5 {
-        let n = noise2(vec2(i.q.x * 2.0 + how.z, l * how.w * 1.4 - t * 34.0)).x + 0.6 * noise2(vec2(i.q.x * 5.0, l * how.w * 4.0 - t * 38.0)).x;
-        let edge = 0.16 + 0.5 * l;
-        let a = saturate((edge - abs(i.q.x) + n * 0.35 * (0.3 + l)) * 6.0) * smoothstep(0.0, 0.01, l) * how.x;
-        let r = i.q.x / edge;
-        let lit = (0.34 + 0.24 * n - 0.2 * r) * 4.2;
-        return vec4(vec3(0.90, 0.88, 0.82) * lit * a * 0.8, a * 0.8);
+        // thick wet grout: a rope that frays into clots, and bursts where it hits
+        let m = l * how.w;
+        let sway = noise2(vec2(m * 0.5 - t * 9.0, how.z)).x * 0.16 * l;
+        let x = i.q.x + sway;
+        let n = noise2(vec2(x * 2.4 + how.z, m * 1.3 - t * 26.0)).x;
+        let f = noise2(vec2(x * 8.0, m * 4.5 - t * 31.0)).x;
+        let burst = smoothstep(how.w - 1.1, how.w, m);
+        let edge = 0.10 + 0.24 * l + 0.62 * burst * burst;
+        let gone = edge * (1.0 + 0.9 * n * (0.35 + l) + 0.7 * f * (0.3 + burst)) - abs(x);
+        let a = saturate(gone * 9.0) * mix(0.96, 0.55, burst) * smoothstep(0.0, 0.01, l) * (1.0 - smoothstep(0.93, 1.0, l) * 0.8) * how.x;
+        // round in the light, darker on its far side
+        let r = clamp(x / edge, -1.0, 1.0);
+        let lit = 0.62 + 0.42 * sqrt(1.0 - r * r) - 0.30 * r + 0.55 * n + 0.35 * f;
+        return vec4(vec3(0.90, 0.87, 0.80) * max(lit, 0.18) * 3.6 * a, a);
     }
     // the plume swells, pinches at each shock and frays
     let flick = 0.94 + 0.12 * noise2(vec2(t * 31.0, how.z)).x;

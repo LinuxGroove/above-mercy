@@ -160,6 +160,7 @@ fn camera(mut commands: Commands, asked: Res<Asked>, mut images: ResMut<Assets<I
         air::Air { haze: Vec4::new(2.2e-4, 1.0 / 300.0, 1.0, 0.0), ..default() },
         smooth::Smooth::default(),
         air::Grade::film(asked.exposure),
+        IsDefaultUiCamera,
     ));
     if asked.shot.is_some() {
         let mut im = Image::new_target_texture(asked.size.x, asked.size.y, TextureFormat::Rgba8UnormSrgb, None);

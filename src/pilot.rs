@@ -361,7 +361,7 @@ fn wear(
         let from = put(Vec3::new(0.33, 1.08, -0.42));
         let to = pilot.aim.unwrap_or(from + ahead(pilot.look) * LANCE);
         let long = from.distance(to).max(0.1);
-        *t = Transform::from_translation(from).with_rotation(Quat::from_rotation_arc(Vec3::NEG_Y, (to - from) / long)).with_scale(Vec3::new(0.10 + long * 0.006, long, 1.0));
+        *t = Transform::from_translation(from).with_rotation(Quat::from_rotation_arc(Vec3::NEG_Y, (to - from) / long)).with_scale(Vec3::new(0.26 + long * 0.022, long, 1.0));
         if let Some(mut m) = flames.get_mut(&m.0) {
             m.env = *env;
             m.how = Vec4::new(1.0, 1.0, 1.0, long);

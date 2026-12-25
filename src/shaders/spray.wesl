@@ -32,6 +32,8 @@ struct Out {
     @location(1) color: vec3<f32>,
     @location(2) @interpolate(flat) seed: vec2<f32>,
     @location(3) away: f32,
+    // how much the light and dark in it shows: more up close
+    @location(4) deep: f32,
 };
 fn gauss(s: ptr<function, u32>) -> f32 {
     return (rnd(s) + rnd(s) + rnd(s) + rnd(s) - 2.0) * 1.7;
@@ -107,6 +109,8 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
     if !hangs { much *= mix(1.0, 0.5, smoothstep(1.5, 5.5, a)); }
     much *= saturate(1.0 + 1.3 * surge) * smoothstep(0.0, 0.5, l.at.w * 3.0);
     much *= 1.0 - smoothstep(LIFE * 0.85, LIFE, a);
+    // soft puffs right in front of the eye only smear the picture
+    if hangs { much *= mix(0.25, 1.0, smoothstep(12.0, 70.0, distance(p, air.eye.xyz))); }
     // turned to the eye and stretched by the shutter
     let to = p - air.eye.xyz;
     let dist = length(to);
@@ -126,6 +130,7 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
     o.q = vec4(corner.x * select(-1.0, 1.0, rnd(&d) > 0.5), corner.y, much, layer);
     o.seed = vec2(rnd(&d), long / half);
     o.away = dist;
+    o.deep = 1.0 - smoothstep(18.0, 110.0, dist);
     // its light: sun through the mist and the rest of the fall, sky all round
     let g = (p - env.grid.xyz) / env.grid.w / env.cells.xyz;
     let vis = textureSampleLevel(sun_map, smp, g, 0.0).r;
@@ -139,7 +144,7 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
     let ph = hg(cs, 0.82) * 0.5 + hg(cs, 0.1) * 0.5;
     let e = vis * (exp(-od) * ph * 1.5 + exp(-od * 0.3) * 0.075 + exp(-od * 0.07) * 0.03);
     // white water gives back nearly all of it
-    o.color = env.sun_color.rgb * e * 2.5 + amb * 1.5 * (0.45 + 0.55 * exp(-od * 0.18)) * (0.7 + 0.3 * vis);
+    o.color = env.sun_color.rgb * e * 2.05 + amb * 1.4 * (0.45 + 0.55 * exp(-od * 0.18)) * (0.7 + 0.3 * vis);
     // and the air between
     let uv = vec2(o.clip.x, -o.clip.y) / o.clip.w * 0.5 + 0.5;
     let z = dot(to, normalize(air.clip_to_dir[2].xyz));
@@ -161,7 +166,7 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
         let w = textureSample(drops, drops_sampler, i.q.xy * 0.5 + 0.5, i32(i.q.w + 0.5));
         a *= w.r;
         // light gets lost in the thick of it and gathers in the thin
-        c *= 0.62 + 0.55 * w.g;
+        c *= mix(0.62 + 0.55 * w.g, 0.30 + 0.98 * w.g, i.deep);
     }
     // softened where it meets anything solid
     let z0 = textureLoad(depth, vec2<i32>(i.clip.xy), 0);

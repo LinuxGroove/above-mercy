@@ -31,8 +31,11 @@ pub fn act(film: Option<Res<Film>>, time: Res<Time>, pilot: Res<Pilot>, wall: Re
     }
     let t = time.elapsed_secs();
     if part.path.is_empty() {
-        // the strongest leak that's out in the sun
-        let Some(l) = wall.leaks.iter().filter(|l| l.at.x < 20.0 && l.at.y > 90.0).max_by(|a, b| a.power.total_cmp(&b.power)) else { return };
+        // a leak worth stopping, out in the sun and not under a bigger one's water
+        let under = |l: &crate::cracks::Leak| wall.leaks.iter().any(|m| m.at.y > l.at.y + 2.0 && (m.at.x - l.at.x).abs() < 9.0 + 16.0 * m.power);
+        let size = |l: &crate::cracks::Leak| if under(l) { 0.0 } else { l.power.min(0.8) };
+        let Some(l) = wall.leaks.iter().filter(|l| l.at.x < 20.0 && l.at.y > 90.0).max_by(|a, b| size(a).total_cmp(&size(b))) else { return };
+        info!("the take seals the leak at {:?}, power {:.2}", l.at, l.power);
         let c = &wall.cracks[l.crack];
         let near: Vec<Vec2> = c.path.iter().copied().filter(|p| p.distance(l.at) < 7.0).collect();
         part.path = near;
@@ -40,17 +43,17 @@ pub fn act(film: Option<Res<Film>>, time: Res<Time>, pilot: Res<Pilot>, wall: Re
     let n = part.path.len();
     let mid = part.path[n / 2];
     // where to be and what to look at, scene by scene
-    let (work, _) = (part.path[(((t - 8.0) / 7.0).clamp(0.0, 0.999) * n as f32) as usize], 0);
+    let (work, _) = (part.path[(((t - 10.5) / 7.5).clamp(0.0, 0.999) * n as f32) as usize], 0);
     let (p, out) = face(work);
     let (m, _) = face(mid);
     let side = out.cross(Vec3::Y).normalize();
-    let (to, see, fire) = if t < 4.0 {
+    let (to, see, fire) = if t < 1.6 {
         (Vec3::new(330.0, 262.0, 74.0), Vec3::new(10.0, 150.0, -10.0), false)
-    } else if t < 8.0 {
+    } else if t < 10.0 {
         (m + out * 13.0 + side * 9.0 + Vec3::Y * 4.0, p, false)
-    } else if t < 15.5 {
+    } else if t < 18.5 {
         (p + out * 11.0 + side * 7.0 + Vec3::Y * 3.0, p, true)
-    } else if t < 18.0 {
+    } else if t < 21.0 {
         (m + out * 45.0 + side * 10.0 + Vec3::Y * 25.0, m + Vec3::Y * 5.0, false)
     } else {
         (Vec3::new(75.0, 246.0, -40.0), Vec3::new(-250.0, 215.0, 30.0), false)
@@ -71,7 +74,7 @@ pub fn act(film: Option<Res<Film>>, time: Res<Time>, pilot: Res<Pilot>, wall: Re
     let quick = if fire { 6.0 } else { 1.9 };
     let ease = 1.0 - (-quick * dt).exp();
     sticks.turn = (Vec2::new(round, up) * ease).clamp_length_max(1.3 * dt);
-    sticks.fire = fire && t > 8.6;
+    sticks.fire = fire && t > 10.6;
 }
 
 pub fn roll(mut commands: Commands, film: Res<Film>, time: Res<Time>, mut cams: Query<&mut Camera, With<Camera3d>>, mut frame: Local<u32>, mut step: Local<u32>, waiting: Query<&Screenshot>, mut exit: MessageWriter<AppExit>) {
