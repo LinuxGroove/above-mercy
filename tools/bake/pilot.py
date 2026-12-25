@@ -14,6 +14,50 @@ SRC, OUT, NAME = sys.argv[1:4]
 SIZE = int(sys.argv[4]) if len(sys.argv) > 4 else 4096
 t0 = time.time()
 say = lambda *a: print(*a, round(time.time() - t0, 1), "s", flush=True)
+
+
+def outward(me):
+    """Turns each loose piece's faces to the side more of the open air is on:
+    cloth isn't closed, so Blender can't tell its outside."""
+    import bmesh
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    tree = BVHTree.FromBMesh(bm)
+    rng = np.random.default_rng(1)
+    seen, turned = set(), 0
+    for first in bm.faces:
+        if first.index in seen:
+            continue
+        seen.add(first.index)
+        piece, todo = [], [first]
+        while todo:
+            f = todo.pop()
+            piece.append(f)
+            for e in f.edges:
+                for g in e.link_faces:
+                    if g.index not in seen:
+                        seen.add(g.index)
+                        todo.append(g)
+        some = piece if len(piece) <= 60 else [piece[i] for i in rng.choice(len(piece), 60, replace=False)]
+        vote = 0.0
+        for f in some:
+            c, n, a = f.calc_center_median(), f.normal, f.calc_area()
+            for side in (1, -1):
+                for _ in range(3):
+                    d = (n * side + Vector(rng.normal(size=3)).normalized() * 0.8).normalized()
+                    hit = tree.ray_cast(c + n * side * 1e-4, d, 3.0)[0]
+                    vote += side * a * (hit is None)
+        if vote < 0:
+            bmesh.ops.reverse_faces(bm, faces=piece)
+            turned += len(piece)
+    bm.to_mesh(me)
+    bm.free()
+    say("turned", turned)
+
+
 bpy.ops.wm.open_mainfile(filepath=SRC)
 root = bpy.data.objects["pilot_root"]
 root.matrix_world.identity()
@@ -44,6 +88,10 @@ bpy.ops.object.mode_set(mode="EDIT")
 bpy.ops.mesh.select_all(action="SELECT")
 bpy.ops.mesh.normals_make_consistent(inside=False)
 bpy.ops.mesh.quads_convert_to_tris()
+bpy.ops.object.mode_set(mode="OBJECT")
+outward(ob.data)
+bpy.ops.object.mode_set(mode="EDIT")
+bpy.ops.mesh.select_all(action="SELECT")
 bpy.ops.uv.smart_project(angle_limit=1.15, island_margin=0.0008, area_weight=0.0)
 bpy.ops.object.mode_set(mode="OBJECT")
 say("one mesh", len(ob.data.polygons))

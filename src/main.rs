@@ -2,10 +2,12 @@
 
 mod air;
 mod cracks;
+mod film;
 mod hud;
 mod load;
 mod look;
 mod pilot;
+mod smooth;
 mod surfaces;
 mod water;
 
@@ -48,7 +50,7 @@ fn main() {
     let bench = opt("bench").and_then(|v| v.parse::<u32>().ok());
     let asked = Asked {
         size,
-        shot: opt("shot"),
+        shot: opt("shot").or(opt("film")),
         after: bench.map(|n| n + WARM).or(opt("after").and_then(|v| v.parse().ok())).unwrap_or(4),
         view,
         bench,
@@ -82,6 +84,11 @@ fn main() {
     wall.draw(usize::MAX);
     println!("{:.0} s: {} cracks, {} leaks, strength {:.1}", wall.time, wall.cracks.len(), wall.leaks.len(), wall.strength);
     wall.patches.clear();
+    let film = opt("film").map(|to| {
+        std::fs::create_dir_all(&to).expect("somewhere to put the film");
+        let num = |k: &str, or: f32| opt(k).and_then(|v| v.parse().ok()).unwrap_or(or);
+        film::Film { to, frames: (num("seconds", 24.0) * film::RATE) as u32, from: num("from", 0.0), target: default() }
+    });
     let hud = asked.shot.is_none() || args.iter().any(|a| a == "--hud");
     let mut app = App::new();
     let mut plugins = DefaultPlugins.build();
@@ -89,6 +96,8 @@ fn main() {
         plugins = plugins.set(WindowPlugin { primary_window: None, exit_condition: ExitCondition::DontExit, ..default() }).disable::<WinitPlugin>();
         // a picture waits for its shaders
         plugins = plugins.set(RenderPlugin { synchronous_pipeline_compilation: true, ..default() });
+        // time runs evenly however long a frame takes
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)));
         app.add_plugins(ScheduleRunnerPlugin::run_loop(Duration::ZERO));
     } else {
         plugins = plugins.set(WindowPlugin {
@@ -101,17 +110,21 @@ fn main() {
         .insert_resource(look::ScanSize(opt("scans").and_then(|v| v.parse().ok()).unwrap_or(2048)))
         .insert_resource(water::Spray { quads: opt("spray").and_then(|v| v.parse().ok()).unwrap_or(600), warm: if ahead > 0.0 { 60 } else { 0 } })
         .insert_resource(wall)
-        .insert_resource(if asked.shot.is_some() {
+        .insert_resource(if asked.shot.is_some() && film.is_none() {
             let v = asked.view;
             pilot::Pilot::posed(turned(v[0], v[1], v[2]), turned(v[3], v[4], v[5]))
         } else {
-            pilot::Pilot::new(Vec3::new(150.0, 160.0, 20.0), Vec2::new(1.4, -0.1))
+            if film.is_some() { pilot::Pilot::new(Vec3::new(342.0, 262.0, 76.0), Vec2::new(1.33, -0.3)) } else { pilot::Pilot::new(Vec3::new(150.0, 160.0, 20.0), Vec2::new(1.4, -0.1)) }
         })
         .insert_resource(asked)
         .add_plugins(plugins)
-        .add_plugins((look::plugin, surfaces::plugin, air::plugin, water::plugin, pilot::plugin))
+        .add_plugins((look::plugin, surfaces::plugin, air::plugin, water::plugin, pilot::plugin, smooth::plugin))
         .add_systems(Startup, camera)
-        .add_systems(Update, shot.run_if(|a: Res<Asked>| a.shot.is_some()));
+        .add_systems(Update, shot.run_if(|a: Res<Asked>, f: Option<Res<film::Film>>| a.shot.is_some() && f.is_none()))
+        .add_systems(Update, film::roll.run_if(resource_exists::<film::Film>));
+    if let Some(f) = film {
+        app.insert_resource(f);
+    }
     if bench.is_some() {
         app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin).add_systems(Update, time_it);
     }
@@ -129,7 +142,7 @@ pub fn turned(x: f32, y: f32, z: f32) -> Vec3 {
 #[derive(Resource)]
 struct Shot(Handle<Image>);
 
-fn camera(mut commands: Commands, asked: Res<Asked>, mut images: ResMut<Assets<Image>>) {
+fn camera(mut commands: Commands, asked: Res<Asked>, mut images: ResMut<Assets<Image>>, film: Option<ResMut<film::Film>>) {
     let v = asked.view;
     let aspect = asked.size.x as f32 / asked.size.y as f32;
     let fov = 2.0 * (18.0 / v[6] / aspect).atan();
@@ -145,6 +158,7 @@ fn camera(mut commands: Commands, asked: Res<Asked>, mut images: ResMut<Assets<I
         DebandDither::Disabled,
         Bloom { intensity: 0.06, low_frequency_boost: 0.5, prefilter: BloomPrefilter { threshold: 0.0, threshold_softness: 0.0 }, composite_mode: BloomCompositeMode::EnergyConserving, ..default() },
         air::Air { haze: Vec4::new(2.2e-4, 1.0 / 300.0, 1.0, 0.0), ..default() },
+        smooth::Smooth::default(),
         air::Grade::film(asked.exposure),
     ));
     if asked.shot.is_some() {
@@ -152,6 +166,9 @@ fn camera(mut commands: Commands, asked: Res<Asked>, mut images: ResMut<Assets<I
         im.texture_descriptor.usage |= TextureUsages::COPY_SRC;
         let h = images.add(im);
         cam.insert(RenderTarget::Image(h.clone().into()));
+        if let Some(mut f) = film {
+            f.target = h.clone();
+        }
         commands.insert_resource(Shot(h));
     }
 }
@@ -166,8 +183,8 @@ fn shot(mut commands: Commands, asked: Res<Asked>, target: Res<Shot>, mut frame:
 }
 
 /// Runs the dam's troubles in even steps.
-fn play(time: Res<Time>, asked: Res<Asked>, mut wall: ResMut<cracks::Wall>, mut left: Local<f32>) {
-    if (asked.shot.is_some() && asked.bench.is_none()) || wall.over() {
+fn play(time: Res<Time>, asked: Res<Asked>, film: Option<Res<film::Film>>, mut wall: ResMut<cracks::Wall>, mut left: Local<f32>) {
+    if (asked.shot.is_some() && asked.bench.is_none() && film.is_none()) || wall.over() {
         return;
     }
     *left = (*left + time.delta_secs()).min(0.1);

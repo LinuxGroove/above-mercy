@@ -91,6 +91,39 @@ fn wrap(p: vec3<f32>, n: vec3<f32>, w: vec3<f32>, layer: i32, size: f32, dx: vec
     return o;
 }
 
+fn hash33(p: vec3<f32>) -> vec3<f32> {
+    var a = pcg(bitcast<u32>(i32(p.x)) + pcg(bitcast<u32>(i32(p.y)) + pcg(bitcast<u32>(i32(p.z)))));
+    let x = f32(a >> 8u);
+    a = pcg(a);
+    let y = f32(a >> 8u);
+    a = pcg(a);
+    return vec3(x, y, f32(a >> 8u)) / 16777216.0;
+}
+// how rock breaks: into blocks, each with a face of its own. Gives the way
+// the block here leans and how far in from its joints this is.
+fn blocks(p: vec3<f32>) -> vec4<f32> {
+    let c = floor(p - 0.5);
+    var d1 = 9.0;
+    var d2 = 9.0;
+    var lean = vec3(0.0);
+    for (var i = 0; i < 8; i++) {
+        let g = c + vec3(f32(i & 1), f32((i >> 1u) & 1), f32(i >> 2u));
+        let h = hash33(g);
+        let r = g + 0.5 + (h - 0.5) * 0.72 - p;
+        // squarish blocks rather than round ones
+        let a = abs(r);
+        let d = max(a.x, max(a.y, a.z)) * 0.6 + dot(a, vec3(0.28));
+        if d < d1 {
+            d2 = d1;
+            d1 = d;
+            lean = hash33(g + 71.0) - 0.5;
+        } else if d < d2 {
+            d2 = d;
+        }
+    }
+    return vec4(lean * 2.0, d2 - d1);
+}
+
 @fragment
 fn fragment(i: Out) -> @location(0) vec4<f32> {
     let ng = normalize(i.n.xyz);
@@ -113,19 +146,40 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     if kind == 0 && i.aux.x > 0.7 {
         // rock: a scan at its own size, one blown up to break the shape into
         // slabs, and one between them, each told apart by where it is
+        // the biggest scan only stands up from far away
+        let far_off = mix(0.25, 1.0, smoothstep(60.0, 220.0, dist));
         let which = noise3(p / 19.0);
         let la = select(0, 1, which > 0.5);
         let a = wrap(p + vec3(3.1, 7.7, 1.3), ng, w, la, 3.1, dx, dy);
         let b = wrap(p.zyx * vec3(1.0, 1.0, -1.0), ng.zyx, w.zyx, 2, 12.5, dx.zyx * vec3(1.0, 1.0, -1.0), dy.zyx * vec3(1.0, 1.0, -1.0));
         let e = wrap(p + vec3(11.0, 4.0, 23.0), ng, w, 6, 43.0, dx, dy);
         let bn = vec3(-b.n.z, b.n.y, b.n.x);
+        // joints: big slabs lying with the beds, broken into blocks
+        let bend = vec3(noise3(p / 3.1), noise3(p / 3.1 + 17.0), noise3(p / 3.1 + 41.0)) - 0.5;
+        let k1 = blocks((p + bend * 1.6) / vec3(9.0, 4.2, 9.0));
+        let k2 = blocks((p + bend * 0.7) / vec3(2.3, 1.25, 2.3) + 13.0);
+        let k3 = blocks((p + bend * 0.3) / vec3(0.62, 0.40, 0.62) + 29.0);
+        let px = max(length(dx), length(dy));
+        let f1 = 1.0 - smoothstep(0.7, 2.5, px);
+        let f2 = 1.0 - smoothstep(0.18, 0.6, px);
+        let f3 = 1.0 - smoothstep(0.05, 0.16, px);
+        // not everywhere is as broken as everywhere else
+        let shattered = smoothstep(0.30, 0.65, noise3(p / 13.0 + 7.0));
+        let joints = (1.0 - f1 * 0.5 * (1.0 - smoothstep(0.0, 0.035, k1.w)))
+            * (1.0 - f2 * mix(0.2, 0.55, shattered) * (1.0 - smoothstep(0.0, 0.05, k2.w)))
+            * (1.0 - f3 * 0.45 * shattered * (1.0 - smoothstep(0.0, 0.08, k3.w)));
+        let lean = k1.xyz * 0.30 * f1 + k2.xyz * mix(0.18, 0.36, shattered) * f2 + k3.xyz * 0.20 * shattered * f3;
+        let shade_of = 1.0 + (k1.x * 0.16 * f1 + k2.y * 0.20 * f2 + k3.x * 0.10 * f3 * shattered);
         // the scans' own colours are only hinted at, so no one hue runs riot
         let ka = mix(vec3(dot(a.color, vec3(0.3333))), a.color, 0.45) * 2.0;
         let kb = mix(vec3(dot(b.color, vec3(0.3333))), b.color, 0.35) * 2.0;
         let ke = mix(vec3(dot(e.color, vec3(0.3333))), e.color, 0.35) * 2.0;
-        var c = ka * kb * mix(vec3(1.0), ke, 0.75);
-        var dn = a.n * 0.95 + bn * 1.35 + e.n * 1.25;
+        var c = ka * mix(vec3(1.0), kb, 0.45) * mix(vec3(1.0), ke, 0.75 * far_off);
+        var dn = a.n * 1.1 + bn * 0.6 + e.n * 1.25 * far_off;
         hollow = mix(1.0, smoothstep(-0.05, 0.55, a.height), 0.7) * mix(1.0, smoothstep(0.0, 0.6, b.height), 0.75) * mix(1.0, smoothstep(0.05, 0.55, e.height), 0.6);
+        hollow *= joints;
+        c *= shade_of * mix(0.55, 1.0, joints);
+        dn += lean;
         // and the rock's own: a tired red brown, whatever the beds say
         let mid = dot(base, vec3(0.3, 0.5, 0.2));
         base = mix(base, mid * vec3(1.26, 0.95, 0.72), 0.45) * 0.80;

@@ -129,7 +129,7 @@ fn gather(wall: Res<Wall>, spray: Res<Spray>, time: Res<Time>, env: Res<Env>, mu
             let (p, n) = face(l.at);
             // faster the more lake there is over it
             let speed = (2.0 * 9.81 * (200.0 - l.at.y).max(3.0)).sqrt() * 0.5;
-            let spread = (3.2 * l.power + 0.4) as f64;
+            let spread = (2.2 * l.power + 0.3) as f64;
             let mut mouths = [p.extend(0.0); 12];
             for (k, m) in mouths.iter_mut().enumerate() {
                 // spread along the crack, most of them close

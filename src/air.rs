@@ -122,17 +122,19 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, maps: Res<Ma
     });
 }
 
-fn follow(env: Res<Env>, mut copy: ResMut<EnvCopy>, mut cams: Query<(&GlobalTransform, &Projection, &Camera, &mut Air, &mut Grade)>, mut frame: Local<u32>) {
+pub fn follow(env: Res<Env>, mut copy: ResMut<EnvCopy>, mut cams: Query<(&GlobalTransform, &Projection, &Camera, &mut Air, &mut Grade, &bevy::render::camera::TemporalJitter)>, mut frame: Local<u32>) {
     copy.env = *env;
     *frame = frame.wrapping_add(1);
-    for (t, p, cam, mut air, mut grade) in &mut cams {
+    for (t, p, cam, mut air, mut grade, jitter) in &mut cams {
         let Projection::Perspective(p) = p else { continue };
         let h = (p.fov * 0.5).tan();
         air.clip_to_dir = Mat4::from_cols((t.right() * h * p.aspect_ratio).extend(0.0), (t.up() * h).extend(0.0), t.forward().extend(0.0), Vec4::ZERO);
         air.eye = t.translation().extend(1.0);
         air.far = Vec4::new(9000.0, p.near, (*frame % 64) as f32, 0.0);
-        air.to_clip = cam.clip_from_view() * t.to_matrix().inverse();
         let size = cam.physical_target_size().unwrap_or(UVec2::new(1920, 1080)).as_vec2();
+        let mut clip = cam.clip_from_view();
+        jitter.jitter_projection(&mut clip, size);
+        air.to_clip = clip * t.to_matrix().inverse();
         // a slow shutter is what makes falling water read as water
         air.frame = Vec4::new(size.x, size.y, 1.0 / 26.0, 2.0 * h / size.y);
         grade.look.y = env.sun.w;

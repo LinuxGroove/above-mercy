@@ -128,7 +128,7 @@ fn shade(e: Env, sky: texture_2d<f32>, ss: sampler, s: Surface, eye: vec3<f32>) 
     var c = diff * e.sun_color.rgb * nl * sun;
     c += ggx(s.n, v, e.sun.xyz, max(s.rough, 0.06), f0) * e.sun_color.rgb * sun;
     let turn = 1.0 + 0.95 * (dot(s.n, s.bent) - dot(s.ng, s.bent));
-    c += diff * s.ambient * max(turn, 0.1) * s.hollow;
+    c += diff * s.ambient * max(turn, 0.38) * max(s.hollow, 0.22);
     let r = reflect(-v, s.n);
     let open = saturate(s.ao * 1.6 * saturate(0.35 + dot(r, s.bent)) );
     let seen = mix(s.ambient / PI * 0.35, sky_at(sky, ss, r, s.rough * 8.0), open);

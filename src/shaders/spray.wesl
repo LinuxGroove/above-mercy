@@ -57,8 +57,8 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
     // it comes in surges
     let surge = noise2(vec2(left * 0.55, l.more.y)).x + 0.6 * noise2(vec2(left * 1.9, l.more.y + 9.0)).x;
     v0 *= 1.0 + 0.14 * surge;
-    let hangs = kind > 0.86;
-    let loose = kind > 0.60 && !hangs;
+    let hangs = kind > 0.78;
+    let loose = kind > 0.50 && !hangs;
     var drag = 0.03 + 0.10 * rnd(&s);
     if loose { drag = 0.10 + 0.45 * rnd(&s) * rnd(&s); }
     if hangs { drag = 0.9 + 2.2 * rnd(&s); }
@@ -100,10 +100,11 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
         much = 0.9;
     }
     if hangs {
-        wide = 0.35 + 0.42 * a;
-        much = 0.06 * exp(-a * 0.16);
+        wide = 0.4 + 0.55 * a;
+        much = 0.10 * exp(-a * 0.12);
         layer = -1.0;
     }
+    if !hangs { much *= mix(1.0, 0.5, smoothstep(1.5, 5.5, a)); }
     much *= saturate(1.0 + 1.3 * surge) * smoothstep(0.0, 0.5, l.at.w * 3.0);
     much *= 1.0 - smoothstep(LIFE * 0.85, LIFE, a);
     // turned to the eye and stretched by the shutter
@@ -119,7 +120,7 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
     let px = dist * air.frame.w;
     let half = max(wide, px);
     much *= min(1.0, wide / half);
-    let long = ln * 0.5 + half * select(select(2.1, 1.3, loose), 1.0, hangs);
+    let long = ln * 0.5 + half * select(select(2.4, 1.3, loose), 1.0, hangs);
     let c = p + side * corner.x * half + along * corner.y * long;
     o.clip = air.to_clip * vec4(c, 1.0);
     o.q = vec4(corner.x * select(-1.0, 1.0, rnd(&d) > 0.5), corner.y, much, layer);
@@ -138,7 +139,7 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
     let ph = hg(cs, 0.82) * 0.5 + hg(cs, 0.1) * 0.5;
     let e = vis * (exp(-od) * ph * 1.5 + exp(-od * 0.3) * 0.075 + exp(-od * 0.07) * 0.03);
     // white water gives back nearly all of it
-    o.color = env.sun_color.rgb * e * 1.75 + amb * 1.25 * (0.45 + 0.55 * exp(-od * 0.18)) * (0.7 + 0.3 * vis);
+    o.color = env.sun_color.rgb * e * 2.5 + amb * 1.5 * (0.45 + 0.55 * exp(-od * 0.18)) * (0.7 + 0.3 * vis);
     // and the air between
     let uv = vec2(o.clip.x, -o.clip.y) / o.clip.w * 0.5 + 0.5;
     let z = dot(to, normalize(air.clip_to_dir[2].xyz));

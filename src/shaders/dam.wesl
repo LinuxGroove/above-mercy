@@ -90,7 +90,7 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     // the map is coarse; its edge is broken up finer than it can hold
     away += (wander.x * 0.16 + fine * 0.05) * smoothstep(0.0, 0.05, wide);
     let px = max(fwidth(m.x), fwidth(m.y));
-    let crack = (1.0 - smoothstep(wide * 0.5 - px * 0.7, wide * 0.5 + px * 0.7, away)) * smoothstep(0.004, 0.02, wide) * saturate(wide * 1.6 / px + 0.22);
+    let crack = (1.0 - smoothstep(wide * 0.5 - px * 0.6, wide * 0.5 + px * 0.9, away)) * smoothstep(0.004, 0.02, wide) * saturate(wide * 1.8 / px + 0.42);
     let chipped = (1.0 - smoothstep(wide * 0.9, wide * 0.9 + 0.25 + wide, away + fine * 0.3)) * smoothstep(0.03, 0.15, wide);
     c = mix(c, vec3(0.50, 0.47, 0.42) * (0.75 + fine * 0.6), chipped * 0.55);
     g += normalize(vec2(dpdx(away) , dpdy(away)) + 1e-6) * chipped * 0.0;
@@ -115,7 +115,7 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     c = mix(c, vec3(0.80, 0.83, 0.85), foam * 0.75);
     rough = mix(rough, 0.6, foam);
     // the grime and damp that gather round a crack
-    c *= 1.0 - 0.45 * exp(-away * 2.2) * smoothstep(0.01, 0.12, wide);
+    c *= 1.0 - (0.42 * exp(-away * 1.5) + 0.25 * exp(-away * 6.0)) * smoothstep(0.01, 0.10, wide);
     // the crack itself
     c *= 1.0 - 0.97 * crack;
     hollow *= 1.0 - 0.9 * crack;

@@ -348,7 +348,7 @@ impl Wall {
             // water finds the wide places, a good way apart
             for i in (0..=tip).step_by(16) {
                 let w = c.wide(i);
-                if w > 0.075 && c.grout[i] < 0.3 && self.leaks.iter().all(|l| l.at.distance(c.path[i]) > 15.0 + 60.0 * w) {
+                if w > 0.075 && c.grout[i] < 0.3 && self.leaks.iter().all(|l| l.at.distance(c.path[i]) > 24.0 + 70.0 * w) {
                     // a few come through hard; most only weep
                     let full = if self.dice.f() < 0.35 { self.dice.range(0.8, 1.4) } else { self.dice.range(0.10, 0.45) };
                     self.leaks.push(Leak { at: c.path[i], crack: id, point: i, power: 0.0, full, age: 0.0, seed: (self.dice.f() * 1e6) as u32 });

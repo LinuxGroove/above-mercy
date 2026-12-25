@@ -136,7 +136,8 @@ pub fn plugin(app: &mut App) {
     app.add_plugins((MaterialPlugin::<PilotMaterial>::default(), MaterialPlugin::<FlameMaterial>::default()))
         .insert_resource(DirectionalLightShadowMap { size: 2048 })
         .add_systems(Startup, build)
-        .add_systems(Update, (fly, follow, wear).chain());
+        .init_resource::<Sticks>()
+        .add_systems(Update, (read, crate::film::act, fly, follow, wear).chain());
 }
 
 fn picture(name: &str, size: u32) -> Image {
@@ -211,24 +212,22 @@ fn build(
 }
 
 /// Which way the camera looks.
-fn ahead(look: Vec2) -> Vec3 {
+pub fn ahead(look: Vec2) -> Vec3 {
     Vec3::new(-look.x.sin() * look.y.cos(), look.y.sin(), -look.x.cos() * look.y.cos())
 }
 
-#[allow(clippy::too_many_arguments)]
-fn fly(
-    time: Res<Time>,
-    keys: Res<ButtonInput<KeyCode>>,
-    mouse: Res<ButtonInput<MouseButton>>,
-    moved: Res<AccumulatedMouseMotion>,
-    pads: Query<&Gamepad>,
-    mut pilot: ResMut<Pilot>,
-    mut wall: ResMut<Wall>,
-) {
+/// What the player is asking for, whatever they're holding.
+#[derive(Resource, Default, Clone, Copy)]
+pub struct Sticks {
+    /// Across, up and ahead, each -1 to 1.
+    pub go: Vec3,
+    /// How far to turn this frame, round and up, in radians.
+    pub turn: Vec2,
+    pub fire: bool,
+}
+
+fn read(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<ButtonInput<MouseButton>>, moved: Res<AccumulatedMouseMotion>, pads: Query<&Gamepad>, mut sticks: ResMut<Sticks>) {
     let dt = time.delta_secs().min(0.05);
-    if pilot.posed {
-        return;
-    }
     let key = |a: KeyCode| keys.pressed(a) as i32 as f32;
     let mut go = Vec3::new(key(KeyCode::KeyD) - key(KeyCode::KeyA), key(KeyCode::Space) - key(KeyCode::ControlLeft).max(key(KeyCode::KeyC)), key(KeyCode::KeyW) - key(KeyCode::KeyS));
     let mut turn = -moved.delta * 0.0022;
@@ -242,6 +241,15 @@ fn fly(
         turn += Vec2::new(-curve(r.x) * 2.3, curve(r.y) * 1.6) * dt;
         fire |= pad.get(GamepadButton::RightTrigger2).unwrap_or(0.0) > 0.3;
     }
+    *sticks = Sticks { go, turn, fire };
+}
+
+fn fly(time: Res<Time>, sticks: Res<Sticks>, mut pilot: ResMut<Pilot>, mut wall: ResMut<Wall>) {
+    let dt = time.delta_secs().min(0.05);
+    if pilot.posed {
+        return;
+    }
+    let Sticks { go, turn, fire } = *sticks;
     pilot.look.x += turn.x;
     pilot.look.y = (pilot.look.y + turn.y).clamp(-1.35, 1.2);
     let flat = Vec3::new(-pilot.look.x.sin(), 0.0, -pilot.look.x.cos());
@@ -294,7 +302,7 @@ fn fly(
     }
 }
 
-fn eye(p: &Pilot) -> Vec3 {
+pub fn eye(p: &Pilot) -> Vec3 {
     let f = ahead(p.look);
     let right = Vec3::new(p.look.x.cos(), 0.0, -p.look.x.sin());
     let up = right.cross(f);
