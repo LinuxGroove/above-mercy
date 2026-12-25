@@ -122,14 +122,16 @@ pub struct Pilot {
     arm: f32,
     /// Holds everything where the first mockup has it.
     pub posed: bool,
+    /// Not in the picture at all.
+    pub away: bool,
 }
 
 #[derive(Component)]
-struct Body;
+pub struct Body;
 #[derive(Component)]
-struct Nozzle(Vec3, f32);
+pub struct Nozzle(Vec3, f32);
 #[derive(Component)]
-struct Stream;
+pub struct Stream;
 
 pub fn plugin(app: &mut App) {
     {
@@ -339,16 +341,25 @@ fn follow(pilot: Res<Pilot>, time: Res<Time>, mut cams: Query<&mut Transform, Wi
 }
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn wear(
+pub fn wear(
     pilot: Res<Pilot>,
     mut env: ResMut<Env>,
     mut suits: ResMut<Assets<PilotMaterial>>,
     mut flames: ResMut<Assets<FlameMaterial>>,
     mut body: Query<(&mut Transform, &MeshMaterial3d<PilotMaterial>), With<Body>>,
     mut nozzles: Query<(&Nozzle, &mut Transform, &MeshMaterial3d<FlameMaterial>), (Without<Body>, Without<Stream>)>,
+    mut parts: Query<&mut Visibility, (Or<(With<Body>, With<Nozzle>)>, Without<Stream>)>,
     mut stream: Query<(&mut Transform, &mut Visibility, &MeshMaterial3d<FlameMaterial>), (With<Stream>, Without<Body>)>,
 ) {
     let turn = turned(&pilot);
+    for mut v in &mut parts {
+        v.set_if_neq(if pilot.away { Visibility::Hidden } else { Visibility::Inherited });
+    }
+    if pilot.away {
+        env.pilot = Vec4::ZERO;
+        env.flame = Vec4::ZERO;
+        return;
+    }
     env.pilot = pilot.at.extend(1.0);
     env.flame = Vec4::new(0.42, 0.55, 1.0, 26.0 * pilot.thrust);
     let put = |p: Vec3| pilot.at + turn * (p - MIDDLE);
@@ -382,7 +393,7 @@ fn wear(
 
 impl Pilot {
     pub fn new(at: Vec3, look: Vec2) -> Pilot {
-        Pilot { at, vel: Vec3::ZERO, look, lean: Vec2::ZERO, legs: Vec2::ZERO, thrust: 0.7, tank: 1.0, firing: false, aim: None, arm: 1.0, posed: false }
+        Pilot { at, vel: Vec3::ZERO, look, lean: Vec2::ZERO, legs: Vec2::ZERO, thrust: 0.7, tank: 1.0, firing: false, aim: None, arm: 1.0, posed: false, away: false }
     }
     /// Just as the first mockup has them, for a camera looking from `eye` to `to`.
     pub fn posed(eye: Vec3, to: Vec3) -> Pilot {

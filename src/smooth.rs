@@ -18,6 +18,10 @@ use crate::pilot::Pilot;
 
 const SMOOTH: Handle<Shader> = bevy::asset::uuid_handle!("6e0a1f0e-3a43-4c0a-9a0f-0d5d1f0c7a21");
 
+/// Set when the camera jumps, so nothing of the last picture is kept.
+#[derive(Resource, Default)]
+pub struct Cut(pub bool);
+
 #[derive(Component, ExtractComponent, Clone, Copy, ShaderType, Default)]
 #[extract_app(RenderApp)]
 #[require(TemporalJitter)]
@@ -32,7 +36,7 @@ pub struct Smooth {
 
 pub fn plugin(app: &mut App) {
     let _ = app.world_mut().resource_mut::<Assets<Shader>>().insert(&SMOOTH, Shader::from_wesl(include_str!("shaders/smooth.wesl"), "smooth.wesl"));
-    app.add_plugins((ExtractComponentPlugin::<Smooth>::default(), UniformComponentPlugin::<Smooth>::default()))
+    app.init_resource::<Cut>().add_plugins((ExtractComponentPlugin::<Smooth>::default(), UniformComponentPlugin::<Smooth>::default()))
         .add_systems(PostUpdate, nudge.after(CameraUpdateSystems).after(bevy::transform::TransformSystems::Propagate).before(crate::air::follow));
     let Some(render) = app.get_sub_app_mut(RenderApp) else { return };
     render
@@ -54,7 +58,10 @@ fn halton(mut i: u32, base: u32) -> f32 {
 
 type Eye<'a> = (&'a GlobalTransform, &'a Projection, &'a Camera, &'a mut TemporalJitter, &'a mut Smooth);
 
-fn nudge(pilot: Res<Pilot>, mut frame: Local<u32>, mut last: Local<Option<(Mat4, Vec3)>>, mut cams: Query<Eye>) {
+fn nudge(pilot: Res<Pilot>, mut cut: ResMut<Cut>, mut frame: Local<u32>, mut last: Local<Option<(Mat4, Vec3)>>, mut cams: Query<Eye>) {
+    if std::mem::take(&mut cut.0) {
+        (*frame, *last) = (0, None);
+    }
     let n = *frame;
     *frame += 1;
     for (t, p, cam, mut jitter, mut s) in &mut cams {

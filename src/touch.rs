@@ -15,6 +15,7 @@ use bevy::window::{AppLifecycle, PrimaryWindow};
 use crate::hud::{Corner, Fonts};
 use crate::pause::{ByTouch, Paused};
 use crate::pilot::{self, Sticks};
+use crate::story::Story;
 
 mod glass;
 
@@ -345,13 +346,15 @@ fn make_room(mut corners: Query<(&Corner, &mut Node)>) {
 fn draw(
     f: Res<Fingers>,
     paused: Res<Paused>,
+    story: Option<Res<Story>>,
     pictures: Res<Pictures>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut pieces: Query<(&Piece, &mut Node, &mut ImageNode)>,
     mut glasses: Query<(Option<&StickPart>, &mut Node, &mut BorderColor, &mut BackgroundColor), (Or<(With<StickPart>, With<Dot>)>, Without<Piece>)>,
 ) {
     let Ok(win) = windows.single().map(|w| w.size()) else { return };
-    let show = |n: Node| if paused.0 { Node { display: Display::None, ..n } } else { n };
+    let away = story.is_some_and(|s| !s.scene.flies());
+    let show = |n: Node| if paused.0 || away { Node { display: Display::None, ..n } } else { n };
     for (p, mut node, mut img) in &mut pieces {
         node.set_if_neq(show(square(p.0.spot(win).mid(), glass::PIECE / 2.0)));
         let which = Button::PIECES.iter().position(|b| *b == p.0).unwrap_or(0);

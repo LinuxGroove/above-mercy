@@ -185,6 +185,18 @@ impl Wall {
         w
     }
 
+    /// The dam as good as new, for another go.
+    pub fn again(&mut self, seed: u64) {
+        (self.cracks, self.leaks) = (vec![], vec![]);
+        (self.dice, self.time, self.strength) = (Dice::new(seed), 0.0, 100.0);
+        self.next = self.dice.range(1.0, 3.0);
+        self.map.fill([255, 0, 0, 0]);
+        self.wet.fill(0);
+        self.flow.fill(0.0);
+        (self.wet_due, self.wet_new) = (0.0, true);
+        self.patches = vec![Patch { x: 0, y: 0, w: MAP.0 as u32, h: MAP.1 as u32, data: self.map.as_flattened().to_vec() }];
+    }
+
     /// Whether a spot on the face is out in the open, not behind the rock.
     pub fn is_bare(&self, p: Vec2) -> bool {
         let (x, y) = ((p.x + HALF) / (2.0 * HALF) * 512.0, (TOP - p.y) / TALL * 256.0);

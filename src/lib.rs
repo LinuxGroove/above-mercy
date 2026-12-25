@@ -12,6 +12,7 @@ mod pause;
 mod pilot;
 mod smooth;
 mod solid;
+mod story;
 mod surfaces;
 mod touch;
 mod town;
@@ -100,7 +101,8 @@ pub fn run() {
         });
         return;
     }
-    let mut wall = cracks::Wall::new(opt("seed").and_then(|v| v.parse().ok()).unwrap_or(57));
+    let seed = opt("seed").and_then(|v| v.parse().ok()).unwrap_or(57);
+    let mut wall = cracks::Wall::new(seed);
     // skips ahead: the dam as it would be with nobody looking after it
     let ahead: f32 = opt("ahead").and_then(|v| v.parse().ok()).unwrap_or(0.0);
     while wall.time < ahead {
@@ -120,6 +122,7 @@ pub fn run() {
         let num = |k: &str, or: f32| opt(k).and_then(|v| v.parse().ok()).unwrap_or(or);
         film::Film { to, frames: (num("seconds", 24.0) * film::RATE) as u32, from: num("from", 0.0), target: default() }
     });
+    let plays = asked.shot.is_none() && bench.is_none();
     let hud = asked.shot.is_none() || args.iter().any(|a| a == "--hud");
     let mut app = App::new();
     let mut plugins = DefaultPlugins.build();
@@ -183,6 +186,12 @@ pub fn run() {
         if opt("film").is_none() {
             app.add_plugins(hints::plugin);
         }
+        // a look at the town first, unless it starts part way; --scene= for one
+        let scene = opt("scene").and_then(|s| story::named(&s));
+        if plays || scene.is_some() {
+            let start = scene.or((ahead > 0.0 || broken.is_some()).then_some((story::Scene::Flying, 0.0)));
+            story::plugin(&mut app, start, seed);
+        }
     }
     // sticks and buttons on the screen: --touch tries them with a mouse
     if PHONE || args.iter().any(|a| a == "--touch") {
@@ -241,8 +250,8 @@ fn shot(mut commands: Commands, asked: Res<Asked>, target: Res<Shot>, mut frame:
 }
 
 /// Runs the dam's troubles in even steps.
-fn play(time: Res<Time>, asked: Res<Asked>, film: Option<Res<film::Film>>, mut wall: ResMut<cracks::Wall>, mut left: Local<f32>) {
-    if (asked.shot.is_some() && asked.bench.is_none() && film.is_none()) || wall.over() {
+fn play(time: Res<Time>, asked: Res<Asked>, film: Option<Res<film::Film>>, story: Option<Res<story::Story>>, mut wall: ResMut<cracks::Wall>, mut left: Local<f32>) {
+    if (asked.shot.is_some() && asked.bench.is_none() && film.is_none()) || wall.over() || story.is_some_and(|s| s.scene == story::Scene::Opening) {
         return;
     }
     *left = (*left + time.delta_secs()).min(0.1);

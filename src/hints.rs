@@ -10,6 +10,7 @@ use crate::cracks::Wall;
 use crate::hud::Fonts;
 use crate::pause::{ByTouch, Paused};
 use crate::pilot::Sticks;
+use crate::story::Flying;
 
 /// What the player last used.
 #[derive(Resource, Default, Clone, Copy, PartialEq, Eq)]
@@ -56,7 +57,7 @@ fn text(s: &str, font: &Handle<Font>, size: f32) -> impl Bundle {
 }
 
 /// Keys and buttons as little caps in a row.
-fn caps(to: &mut ChildSpawnerCommands, names: &[&str], fonts: &Fonts) {
+pub fn caps(to: &mut ChildSpawnerCommands, names: &[&str], fonts: &Fonts) {
     to.spawn(Node { column_gap: vh(0.6), ..default() }).with_children(|row| {
         for n in names {
             row.spawn((
@@ -76,7 +77,7 @@ fn build(mut commands: Commands, fonts: Res<Fonts>, touch: Option<Res<ByTouch>>)
     }
     for hands in [Hands::Keys, Hands::Pad] {
         let row = Node { position_type: PositionType::Absolute, width: percent(100), bottom: vh(14), justify_content: JustifyContent::Center, column_gap: vh(4.4), ..default() };
-        commands.spawn((For(hands), row)).with_children(|row| {
+        commands.spawn((For(hands), Flying, row)).with_children(|row| {
             for (k, (what, keys, pad)) in HOW.iter().enumerate() {
                 row.spawn((Hint(k, 1.0), Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: vh(0.5), ..default() })).with_children(|h| {
                     caps(h, if hands == Hands::Keys { keys } else { pad }, &fonts);
