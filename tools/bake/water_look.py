@@ -101,7 +101,7 @@ def smear(a, s):
 
 
 # how far along each picture is, and how far off the middle it looks
-jobs = [(t, 0.0) for _ in range(2) for t in np.linspace(0.04, 0.72, 10)] + [(t, off) for t, off in ((0.7, 0.55), (0.8, 0.6), (0.85, 0.5), (0.9, 0.7), (0.95, 0.6), (1.0, 0.8))]
+jobs = [(t, 0.0) for _ in range(2) for t in np.linspace(0.04, 0.62, 10)] + [(t, off) for t, off in ((0.7, 0.9), (0.8, 1.0), (0.85, 0.95), (0.9, 1.1), (0.95, 1.0), (1.0, 1.2))]
 X, Y = np.meshgrid(np.linspace(-1, 1, W * 2), np.linspace(-1, 1, H * 2))
 edge = np.clip((1 - np.abs(X) ** 2.6) * 2.6, 0, 1) * np.clip((1 - Y**2) * 2.6, 0, 1)
 layers = []

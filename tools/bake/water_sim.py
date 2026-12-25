@@ -5,7 +5,10 @@ water_look.py makes the spray's pictures from it.
 
 The bpy wheel's fluids don't run, so this needs Blender itself:
 
-    blender -b --python-exit-code 1 -P water_sim.py -- WORK/water [RESOLUTION]"""
+    blender -b --factory-startup --python-exit-code 1 -P water_sim.py -- WORK/water [RESOLUTION]
+
+Made with resolution 288 (about 2 minutes on 32 cores). LUMPS, RAD, SPREAD,
+PULL, ZVEL and TALL in the environment change the lumps (see the defaults)."""
 import os
 import shutil
 import sys
@@ -18,6 +21,13 @@ ARGS = sys.argv[sys.argv.index("--") + 1 :]
 OUT = os.path.abspath(ARGS[0])
 RES = int(ARGS[1]) if len(ARGS) > 1 else 192
 FRAMES = 30
+# tuning, from the environment so tries are quick
+LUMPS = int(os.environ.get("LUMPS", 14))
+RAD = float(os.environ.get("RAD", -2.65))
+SPREAD = float(os.environ.get("SPREAD", 0.85))
+PULL = float(os.environ.get("PULL", 1.0))
+ZVEL = float(os.environ.get("ZVEL", 3.5))
+TALL = float(os.environ.get("TALL", 2.5))
 SIZE = (2.4, 2.4, 4.8)
 rng = np.random.default_rng(11)
 os.makedirs(OUT, exist_ok=True)
@@ -63,20 +73,20 @@ for side in ("front", "back", "left", "right", "top", "bottom"):
     setattr(d, f"use_collision_border_{side}", False)
 
 # lumps of every size down a wandering rope, each with its own way to go
-for k in range(150):
+for k in range(LUMPS):
     z = rng.uniform(-2.0, 2.0)
-    r = np.exp(rng.normal(-2.55, 0.45))
+    r = np.exp(rng.normal(RAD, 0.45))
     c = np.array([0.30 * np.sin(z * 1.3 + 1) + rng.normal(0, 0.24), 0.30 * np.cos(z * 1.7) + rng.normal(0, 0.24), z])
     bpy.ops.mesh.primitive_ico_sphere_add(radius=1, subdivisions=3, location=c)
     o = bpy.context.object
-    o.scale = r * np.exp(rng.normal(0, 0.35, 3)) * [1, 1, 1.7]
+    o.scale = r * np.exp(rng.normal(0, 0.35, 3)) * [1, 1, TALL]
     o.rotation_euler = rng.uniform(0, 0.8, 3)
     f = fluid(o, "FLOW").flow_settings
     f.flow_type, f.flow_behavior = "LIQUID", "GEOMETRY"
     f.use_initial_velocity = True
     f.velocity_factor = 0
     # together at first, and pulled out along the way it falls
-    f.velocity_coord = (-1.6 * c[0] + rng.normal(0, 1.3), -1.6 * c[1] + rng.normal(0, 1.3), 0.5 * z + rng.normal(0, 1.5))
+    f.velocity_coord = (-PULL * c[0] + rng.normal(0, SPREAD), -PULL * c[1] + rng.normal(0, SPREAD), 0.5 * z + rng.normal(0, ZVEL))
 t0 = time.time()
 bpy.context.view_layer.objects.active = box
 box.select_set(True)
