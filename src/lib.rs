@@ -3,6 +3,7 @@
 mod air;
 mod breach;
 mod cars;
+mod cliffs;
 mod cracks;
 mod film;
 mod hints;
@@ -166,7 +167,7 @@ pub fn run() {
         })
         .insert_resource(asked)
         .add_plugins(plugins)
-        .add_plugins((look::plugin, surfaces::plugin, breach::plugin, air::plugin, water::plugin, pilot::plugin, smooth::plugin, town::plugin, cars::plugin))
+        .add_plugins((look::plugin, surfaces::plugin, breach::plugin, air::plugin, water::plugin, pilot::plugin, smooth::plugin, town::plugin, cars::plugin, cliffs::plugin))
         .add_systems(Startup, camera)
         .add_systems(Update, shot.run_if(|a: Res<Asked>, f: Option<Res<film::Film>>| a.shot.is_some() && f.is_none()))
         .add_systems(Update, film::roll.run_if(resource_exists::<film::Film>));

@@ -35,16 +35,17 @@ tools/bake/all.sh WORK 40                              # bakes the light, meshes
 | `src/shaders/street.wesl` | What the street looks like from its middle, for windows, puddles and car paint, and the shade and reflections of parked cars |
 | `src/film.rs` | The stand-in pilot, flying through `Sticks` as a player does |
 | `src/look.rs`, `src/load.rs` | The canyon, `Env` (the sun and the pilot, for every shader), loading bakes and scans |
-| `src/surfaces.rs` | The dam's face, the lake and the river |
+| `src/surfaces.rs`, `tools/bake/concrete.py` | The dam's face (its poured panels, and broken concrete inside the cracks, are made by `concrete.py`), the lake and the river |
+| `src/cliffs.rs`, `src/shaders/cliff.wesl`, `tools/bake/cliffs_*.py` | Photo-scanned rock over the canyon's walls: `cliffs_scan.py` gives each scan sides, `cliffs_place.py` sets them, `cliffs_light.py` lights them (and the made rock round them) into `bake/cliffs.z`; three sizes by distance |
 | `src/water.rs` | Leaks as jets: the mist worked out in a grid each frame, and up to 1.5 million spray quads placed by the vertex shader |
 | `src/air.rs`, `src/smooth.rs` | Haze and light shafts, the film grade, and gathering frames into smooth edges |
 | `src/hud.rs` | The clock, people out, dam strength, grout |
 | `src/pause.rs` | Pausing, quitting, F11, and holding the mouse |
 | `src/touch.rs`, `touch/glass.rs` | Playing by touch, as in Potluck: two sticks with glass buttons round them, into `Sticks` |
 | `android/`, `crates/android/` | The app round the game on Android, and the library it loads |
-| `snap/`, `.github/workflows/`, `tools/version.sh`, `tools/pack-assets.sh` | Builds: the version from git, and the assets every build ships (only the scans `load.rs` names) |
+| `snap/`, `.github/workflows/`, `tools/version.sh`, `tools/pack-assets.sh` | Builds: the version from git, and the assets every build ships (only the scans `load.rs` and `cliffs.rs` name) |
 | `src/shaders/` | WESL; `common.wesl` goes in front of each, `flow.wesl` is shared by the mist and the spray |
-| `assets/bake/` | Made by `tools/bake/`; `assets/scans/` are Poly Haven scans (CC0, `SOURCES.md`) |
+| `assets/bake/` | Made by `tools/bake/`; `assets/scans/` and `assets/cliffs/` are Poly Haven scans (CC0, `SOURCES.md`) |
 
 ## How it looks the way it does
 
