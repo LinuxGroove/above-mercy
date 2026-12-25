@@ -219,8 +219,8 @@ fn pipelines(mut pipes: ResMut<Pipes>, cache: Res<PipelineCache>, full: Res<Full
             };
             let over = BlendState {
                 color: BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::SrcAlpha, operation: BlendOperation::Add },
-                // from here on, how much falling water covers it
-                alpha: BlendComponent { src_factor: BlendFactor::Zero, dst_factor: BlendFactor::Zero, operation: BlendOperation::Add },
+                // how much what's there moves by itself, which `smooth` asks
+                alpha: BlendComponent { src_factor: BlendFactor::Zero, dst_factor: BlendFactor::One, operation: BlendOperation::Add },
             };
             let a = make("air_apply", &pipes.apply_layout, AIR, vec!["APPLY".into()], Some(over));
             let g = make("grade", &pipes.grade_layout, GRADE, vec![], None);

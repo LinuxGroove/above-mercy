@@ -1,6 +1,7 @@
 //! Above Mercy: hold a failing dam together from a jetpack.
 
 mod air;
+mod breach;
 mod cracks;
 mod film;
 mod hud;
@@ -102,6 +103,11 @@ pub fn run() {
     while wall.time < ahead {
         wall.step(0.1);
     }
+    // starts with the dam gone: --broken=how many seconds ago
+    let broken = opt("broken").and_then(|v| v.parse::<f32>().ok());
+    if broken.is_some() {
+        wall.strength = 0.0;
+    }
     wall.draw(usize::MAX);
     println!("Above Mercy {}", VERSION);
     println!("{:.0} s: {} cracks, {} leaks, strength {:.1}", wall.time, wall.cracks.len(), wall.leaks.len(), wall.strength);
@@ -140,10 +146,10 @@ pub fn run() {
             plugins = plugins.set(RenderPlugin { render_creation: wgpu.into(), ..default() });
         }
     }
-    app.insert_resource(ClearColor(Color::BLACK))
+    app.insert_resource(ClearColor(Color::NONE))
         .add_systems(Update, play)
         .insert_resource(look::ScanSize(opt("scans").and_then(|v| v.parse().ok()).unwrap_or(if PHONE { 512 } else { 2048 })))
-        .insert_resource(water::Spray { quads: opt("spray").and_then(|v| v.parse().ok()).unwrap_or(if PHONE { 120 } else { 600 }), warm: if ahead > 0.0 { 60 } else { 0 } })
+        .insert_resource(water::Spray { quads: opt("spray").and_then(|v| v.parse().ok()).unwrap_or(if PHONE { 120 } else { 600 }), warm: if ahead > 0.0 || broken.is_some() { 60 } else { 0 } })
         .insert_resource(wall)
         .insert_resource(if asked.shot.is_some() && film.is_none() {
             let v = asked.view;
@@ -153,10 +159,13 @@ pub fn run() {
         })
         .insert_resource(asked)
         .add_plugins(plugins)
-        .add_plugins((look::plugin, surfaces::plugin, air::plugin, water::plugin, pilot::plugin, smooth::plugin))
+        .add_plugins((look::plugin, surfaces::plugin, breach::plugin, air::plugin, water::plugin, pilot::plugin, smooth::plugin))
         .add_systems(Startup, camera)
         .add_systems(Update, shot.run_if(|a: Res<Asked>, f: Option<Res<film::Film>>| a.shot.is_some() && f.is_none()))
         .add_systems(Update, film::roll.run_if(resource_exists::<film::Film>));
+    if let Some(s) = broken {
+        app.insert_resource(breach::Already(s));
+    }
     if let Some(f) = film {
         app.insert_resource(f);
     }

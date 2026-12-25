@@ -54,8 +54,9 @@ fn press(keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, mut life: Messa
         paused.0 |= *had && !f.focused && !crate::PHONE;
         *had = f.focused;
     }
-    if life.read().any(|l| matches!(l, AppLifecycle::WillSuspend | AppLifecycle::Suspended)) {
-        paused.0 = true;
+    for l in life.read() {
+        info!("{l:?}");
+        paused.0 |= matches!(l, AppLifecycle::WillSuspend | AppLifecycle::Suspended);
     }
 }
 

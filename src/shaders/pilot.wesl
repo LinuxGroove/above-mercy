@@ -93,5 +93,5 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
         out += s.albedo * env.flame.rgb * env.flame.w * 0.05 * saturate(dot(nl, f / sqrt(d2)) * 0.7 + 0.3) / d2;
     }
     out += g.rgb * g.rgb * 16.0;
-    return vec4(out, 1.0);
+    return vec4(out, 0.0);
 }

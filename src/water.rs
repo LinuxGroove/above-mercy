@@ -23,6 +23,8 @@ use crate::look::{Env, shader};
 const GRID: UVec3 = UVec3::new(160, 92, 152);
 /// The most leaks drawn at once.
 const LEAKS: usize = 32;
+/// The most quads one of them draws.
+const QUADS: u32 = 600_000;
 
 const MIST: Handle<Shader> = bevy::asset::uuid_handle!("6e0a1f0e-3a43-4c0a-9a0f-0d5d1f0c7a06");
 const SPRAY: Handle<Shader> = bevy::asset::uuid_handle!("6e0a1f0e-3a43-4c0a-9a0f-0d5d1f0c7a07");
@@ -117,10 +119,13 @@ pub fn mist() -> Image {
     storage(GRID, TextureFormat::Rgba16Float)
 }
 
-fn gather(wall: Res<Wall>, spray: Res<Spray>, time: Res<Time>, env: Res<Env>, mut jets: ResMut<Jets>, mut begun: Local<bool>) {
+fn gather(wall: Res<Wall>, spray: Res<Spray>, time: Res<Time>, env: Res<Env>, mut jets: ResMut<Jets>, mut begun: Local<bool>, mut fell: Local<bool>) {
     let mut order: Vec<_> = wall.leaks.iter().filter(|l| l.power > 0.02).collect();
     order.sort_by(|a, b| b.power.total_cmp(&a.power));
     order.truncate(LEAKS);
+    // the lake itself, once the wall's gone, takes most of what can be drawn
+    let through = env.broke.x >= 0.0;
+    let left = spray.quads as f32 * 1000.0 * if through { 0.12 } else { 1.0 };
     let total: f32 = order.iter().map(|l| l.power.powf(0.8)).sum::<f32>().max(3.0);
     jets.jets = order
         .iter()
@@ -138,17 +143,30 @@ fn gather(wall: Res<Wall>, spray: Res<Spray>, time: Res<Time>, env: Res<Env>, mu
                 let i = c.along.partition_point(|&s| s < want.min(c.reach)).min(c.path.len() - 1);
                 *m = if c.grout[i] < 0.6 { face(c.path[i]).0.extend(0.0) } else { p.extend(0.0) };
             }
-            let quads = (spray.quads as f32 * 1000.0 * l.power.powf(0.8) / total) as u32;
+            let quads = (left * l.power.powf(0.8) / total) as u32;
             Jet { at: p.extend(l.power), out: n.extend(speed), more: Vec4::new(l.age, (l.seed % 100_000) as f32, quads as f32, 0.0), mouths }
         })
         .collect();
-    let n = jets.jets.len() as f32;
+    if through {
+        for (kind, share) in [(1.0, 0.42), (2.0, 0.14), (3.0, 0.32)] {
+            let quads = (spray.quads as f32 * 1000.0 * share).min(QUADS as f32);
+            // power 0 for the mist, which knows about the gap by itself
+            jets.jets.push(Jet { at: Vec4::ZERO, out: Vec4::new(1.0, 0.0, 0.0, 1.0), more: Vec4::new(1e6, kind * 77.0, quads, kind), mouths: default() });
+        }
+    }
+    let n = order.len() as f32;
+    // a picture that starts with the dam long gone needs its mist there already
+    if through && !*fell {
+        *fell = true;
+        *begun = env.broke.x < 1.0;
+    }
     if *begun || jets.jets.is_empty() || spray.warm == 0 {
         jets.steps = 1;
         jets.now.step = Vec4::new(time.delta_secs().min(0.1), env.sun.w, n, 0.0);
     } else {
-        jets.steps = spray.warm;
-        jets.now.step = Vec4::new(0.4, env.sun.w, n, 0.0);
+        // as long as it has really been falling
+        jets.steps = if through { ((env.broke.x / 0.2) as u32).clamp(1, spray.warm) } else { spray.warm };
+        jets.now.step = Vec4::new(if through { 0.2 } else { 0.4 }, env.sun.w, n, 0.0);
     }
     *begun = true;
 }
@@ -207,7 +225,7 @@ fn init(mut commands: Commands, cache: Res<PipelineCache>, device: Res<RenderDev
         ..default()
     });
     let smp = device.create_sampler(&SamplerDescriptor { mag_filter: FilterMode::Linear, min_filter: FilterMode::Linear, ..default() });
-    let quads = 400_000u32;
+    let quads = QUADS;
     let mut index = Vec::with_capacity(quads as usize * 6);
     for q in 0..quads {
         index.extend([0u32, 1, 2, 2, 1, 3].map(|i| i + q * 4));

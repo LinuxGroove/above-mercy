@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use bevy::input::touch::{TouchInput, TouchPhase};
 use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
+use bevy::window::{AppLifecycle, PrimaryWindow};
 
 use crate::hud::{Corner, Fonts};
 use crate::pause::{ByTouch, Paused};
@@ -396,7 +396,17 @@ fn fit(mut windows: Query<&mut Window, With<PrimaryWindow>>) {
 /// Tells the app round the game that there's something to see, so it takes
 /// its loading screen away (android/'s Loading), and writes down how fast it
 /// goes for the first two minutes: a phone has no other way to say.
-fn first_pictures(time: Res<Time<Real>>, mut frames: Local<(u32, u32, f32)>) {
+fn first_pictures(time: Res<Time<Real>>, mut frames: Local<(u32, u32, f32)>, mut life: MessageReader<AppLifecycle>, mut back: Local<u32>) {
+    // a few words when it's drawing again after being away
+    if life.read().any(|l| matches!(l, AppLifecycle::WillResume | AppLifecycle::Running)) {
+        *back = 1;
+    } else if *back > 0 {
+        *back += 1;
+        if *back == 4 {
+            info!("Drawing again");
+            *back = 0;
+        }
+    }
     let (all, since, at) = &mut *frames;
     *all += 1;
     *since += 1;

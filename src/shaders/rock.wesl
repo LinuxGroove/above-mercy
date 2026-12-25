@@ -9,6 +9,8 @@ import bevy_pbr::render::mesh_functions;
 @group(3) @binding(3) var scan_shape: texture_2d_array<f32>;
 @group(3) @binding(4) var sky: texture_2d<f32>;
 @group(3) @binding(5) var sky_sampler: sampler;
+// when each bit of the wall goes
+@group(3) @binding(6) var going: texture_2d<f32>;
 
 struct In {
     @builtin(instance_index) instance: u32,
@@ -27,7 +29,22 @@ struct Out {
     @location(3) light: vec4<f32>,
     @location(4) bent: vec3<f32>,
     @location(5) aux: vec4<f32>,
+    // whether it's part of the tower that goes over, and how far over it is
+    @location(6) tower: vec2<f32>,
 };
+// the tower that stands where the gap ends leans out over it and goes
+fn topple(p: vec3<f32>, n: vec3<f32>, turn: f32, drop: f32) -> array<vec3<f32>, 2> {
+    let foot = place(env, 63.0, 184.0, 244.0);
+    let phi = 65.67 * env.broke.y / 215.0;
+    let out_ = vec3(cos(phi), 0.0, sin(phi));
+    let side = vec3(-sin(phi), 0.0, cos(phi)) * -env.broke.y;
+    let axis = normalize(cross(vec3(0.0, 1.0, 0.0), out_ * 0.8 - side * 0.6));
+    let q = p - foot;
+    let c = cos(turn);
+    let s = sin(turn);
+    let r = q * c + cross(axis, q) * s + axis * dot(axis, q) * (1.0 - c);
+    return array(foot + r + out_ * drop * 0.35 - vec3(0.0, drop, 0.0), n * c + cross(axis, n) * s + axis * dot(axis, n) * (1.0 - c));
+}
 
 @vertex
 fn vertex(v: In) -> Out {
@@ -39,6 +56,23 @@ fn vertex(v: In) -> Out {
     o.light = v.light;
     o.bent = v.bent.xyz;
     o.aux = v.aux;
+    o.tower = vec2(0.0);
+    if env.broke.x >= 0.0 {
+        let c = vec2(260.0 - v.position.x, -v.position.z);
+        let r = length(c);
+        let u = (atan2(c.y, c.x) * env.broke.y - 0.305433) * 246.8;
+        let y = v.position.y;
+        let shell = abs(r - 246.8) > 4.6 || abs(u) > 4.6 || y < 205.0 || y > 213.0;
+        if abs(u) < 5.2 && abs(r - 246.8) < 6.0 && y > 183.0 && shell {
+            let a = max(env.broke.x - 3.4, 0.0);
+            let f = max(a - 2.4, 0.0);
+            let q = topple(v.position, v.normal.xyz, min(0.02 * a + 0.055 * a * a, 2.4), 4.9 * f * f);
+            o.p = q[0];
+            o.n = vec4(q[1], v.normal.w);
+            o.clip = view.clip_from_world * vec4(o.p, 1.0);
+            o.tower = vec2(1.0, a);
+        }
+    }
     return o;
 }
 
@@ -128,6 +162,22 @@ fn blocks(p: vec3<f32>) -> vec4<f32> {
 fn fragment(i: Out) -> @location(0) vec4<f32> {
     let ng = normalize(i.n.xyz);
     let p = i.p;
+    var moves = 0.0;
+    let ring = length(vec2(260.0 - p.x, p.z));
+    if env.broke.x >= 0.0 && ring > 238.0 && ring < 264.0 {
+        if i.tower.x > 0.99 {
+            moves = 0.7 * saturate(i.tower.y);
+        } else if i.tower.x > 0.01 {
+            // what joined the tower to the road
+            if env.broke.x > 3.5 { discard; }
+        } else if p.y > 195.0 {
+            let b = vec2((round_wall(env, p) + 54.0) / 128.0, (216.0 - min(p.y, 208.0)) / 144.0);
+            if all(b > vec2(0.0)) && all(b < vec2(1.0)) {
+                let g = textureLoad(going, vec2<i32>(b * vec2<f32>(textureDimensions(going))), 0);
+                if g.r < 0.999 && g.r * 8.0 < env.broke.x { discard; }
+            }
+        }
+    }
     let dx = dpdx(p);
     let dy = dpdy(p);
     var w = pow(abs(ng), vec3(10.0));
@@ -245,5 +295,5 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     s.hollow = hollow;
     var c = shade(env, sky, sky_sampler, s, view.world_position.xyz);
     c += base * i.aux.z * 16.0;
-    return vec4(c, 1.0);
+    return vec4(c, moves);
 }

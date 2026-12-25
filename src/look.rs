@@ -33,6 +33,7 @@ pub struct Env {
     pub grid: Vec4,
     pub cells: Vec4,
     pub flame: Vec4,
+    pub broke: Vec4,
 }
 
 impl Default for Env {
@@ -44,6 +45,7 @@ impl Default for Env {
             grid: Vec4::new(-120.0, -16.0, -384.0, 4.0),
             cells: Vec4::new(208.0, 112.0, 192.0, 0.05),
             flame: Vec4::ZERO,
+            broke: Vec4::new(-1.0, 1.0, 0.0, 0.0),
         }
     }
 }
@@ -58,6 +60,11 @@ pub struct Maps {
     pub scan_color: Handle<Image>,
     pub scan_shape: Handle<Image>,
     pub grade: Handle<Image>,
+    /// The wall's face, which its blocks take with them.
+    pub wall: Handle<Image>,
+    pub wall_light: Handle<Image>,
+    /// When each bit of the wall goes, once it does.
+    pub going: Handle<Image>,
 }
 
 const COMMON: &str = include_str!("shaders/common.wesl");
@@ -86,6 +93,8 @@ pub struct RockMaterial {
     #[texture(4)]
     #[sampler(5)]
     pub sky: Handle<Image>,
+    #[texture(6)]
+    pub going: Handle<Image>,
 }
 
 impl Material for RockMaterial {
@@ -143,11 +152,14 @@ fn maps(mut commands: Commands, mut images: ResMut<Assets<Image>>, size: Res<Sca
         scan_color: images.add(c),
         scan_shape: images.add(s),
         grade: images.add(load::raw(load::bytes("bake/grade.lut"), 48, 48, 48, TextureFormat::Rgba16Float, 1)),
+        wall: images.add(crate::surfaces::photo("bake/dam_col.jpg")),
+        wall_light: images.add(load::raw(load::bytes("bake/dam_light.rgba"), 512, 256, 1, TextureFormat::Rgba8Unorm, 1)),
+        going: images.add(crate::breach::going()),
     });
 }
 
 fn canyon(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut rock: ResMut<Assets<RockMaterial>>, maps: Res<Maps>, env: Res<Env>) {
-    let mat = rock.add(RockMaterial { env: *env, scan_color: maps.scan_color.clone(), scan_shape: maps.scan_shape.clone(), sky: maps.sky.clone() });
+    let mat = rock.add(RockMaterial { env: *env, scan_color: maps.scan_color.clone(), scan_shape: maps.scan_shape.clone(), sky: maps.sky.clone(), going: maps.going.clone() });
     for name in ["near", "mid", "far", "built"] {
         for mesh in load::meshes(name) {
             let mut e = commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(mat.clone()), Transform::IDENTITY, NotShadowCaster, NotShadowReceiver));

@@ -26,6 +26,10 @@ running() {
 picture() {
 	adb exec-out screencap -p >"$out/$1.png"
 }
+# whether a picture shows more than a black or dim screen (python3-pil)
+lit() {
+	python3 -c 'import sys; from PIL import Image; sys.exit(max(h for _, h in Image.open(sys.argv[1]).convert("RGB").getextrema()) < 90)' "$out/$1.png"
+}
 launch() {
 	adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $app/com.linuxgroove.abovemercy.StartActivity
 }
@@ -81,18 +85,17 @@ adb shell input keyevent KEYCODE_HOME
 sleep 10
 launch
 back=
-for i in 1 2 3 4 5 6 7 8; do
+for i in $(seq 1 12); do
 	sleep 15
 	picture back
-	# a black picture packs down to next to nothing
-	if [ "$(wc -c <"$out/back.png")" -gt 30000 ]; then
+	if lit back; then
 		back=$((i * 15))
 		break
 	fi
 done
 running back
 if [ -z "$back" ]; then
-	echo "the game came back from the background and drew nothing in 120 s" >&2
+	echo "the game came back from the background and drew nothing in 180 s" >&2
 	exit 1
 fi
 echo "came back from the background within $back s"

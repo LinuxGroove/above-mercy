@@ -16,6 +16,8 @@ import bevy_pbr::render::mesh_view_bindings::view;
 // how far the nearest crack is, how wide it is there and how grouted
 @group(3) @binding(11) var harm: texture_2d<f32>;
 @group(3) @binding(12) var soaked: texture_2d<f32>;
+// when each bit of the wall goes, and how far it is from what's left
+@group(3) @binding(13) var going: texture_2d<f32>;
 
 const PHI = 1.08210414;
 const RADIUS = 215.0;
@@ -53,6 +55,22 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     let phi = atan2(-p.z, 260.0 - p.x);
     let m = vec2(phi * RADIUS, p.y);
     let uv = vec2(phi / (2.0 * PHI) + 0.5, (210.0 - p.y) / 224.0);
+    var torn = 9.0;
+    var split = 0.0;
+    if env.broke.x >= 0.0 {
+        let b = vec2((m.x * env.broke.y + 54.0) / 128.0, (216.0 - p.y) / 144.0);
+        if all(b > vec2(0.0)) && all(b < vec2(1.0)) {
+            let size = vec2<f32>(textureDimensions(going));
+            let jag = vec2(noise2(m * 0.8).x + 0.4 * noise2(m * 2.9).x, noise2(m * 0.8 + 20.0).x + 0.4 * noise2(m * 2.9 + 9.0).x) * 0.7;
+            let g = textureLoad(going, vec2<i32>((b + jag / vec2(128.0, 144.0)) * size), 0);
+            if g.r < 0.999 && g.r * 8.0 < env.broke.x { discard; }
+            // the joints open all round a block just before it goes
+            let k = vec2<i32>((b + jag / vec2(128.0, 144.0)) * size);
+            let near = abs(g.r - textureLoad(going, k + vec2(2, 0), 0).r) + abs(g.r - textureLoad(going, k + vec2(0, 2), 0).r);
+            split = select(0.0, 1.0, near > 0.0) * smoothstep(1.1, 0.1, g.r * 8.0 - env.broke.x);
+            torn = mix(9.0, textureSampleLevel(going, face_sampler, b, 0.0).g * 8.0, smoothstep(0.5, 4.0, env.broke.x));
+        }
+    }
     let e = 0.5;
     let u = clamp((210.0 - p.y) / 210.0, 0.0, 1.1);
     let slope = 128.0 * 1.55 * pow(max(u, 1e-4), 0.55) / 210.0;
@@ -121,6 +139,11 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     rough = mix(rough, 0.55, foam);
     // the grime and damp that gather round a crack
     c *= 1.0 - (0.42 * exp(-away * 1.5) + 0.25 * exp(-away * 6.0)) * smoothstep(0.01, 0.10, wide);
+    // fresh concrete where the edge has come away, and the spray on it
+    let raw = 1.0 - smoothstep(0.3, 1.6, torn + wander.x * 2.0 + fine);
+    c = mix(c, vec3(0.40, 0.37, 0.32) * (0.7 + fine * 0.8), raw * 0.8);
+    c *= 1.0 - 0.45 * (1.0 - smoothstep(1.0, 8.0, torn + wander.y * 5.0));
+    c *= 1.0 - 0.9 * split;
     // the crack itself
     c *= 1.0 - 0.97 * crack;
     hollow *= 1.0 - 0.9 * crack;
@@ -147,5 +170,5 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     s.ao = l.a;
     s.bent = normalize(ng + vec3(0.0, 0.35, 0.0));
     s.hollow = hollow;
-    return vec4(shade(env, sky, sky_sampler, s, view.world_position.xyz), 1.0);
+    return vec4(shade(env, sky, sky_sampler, s, view.world_position.xyz), 0.0);
 }
