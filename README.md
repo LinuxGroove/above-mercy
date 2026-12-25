@@ -23,4 +23,6 @@ The same list is on the screen until you've used each one, and on the pause page
 
 Every push builds the game: [the snap](https://github.com/LinuxGroove/above-mercy/actions/workflows/snap.yml), [Windows and macOS](https://github.com/LinuxGroove/above-mercy/actions/workflows/desktop.yml) and [Android](https://github.com/LinuxGroove/above-mercy/actions/workflows/android.yml) ([how to install it](android/README.md)). Sign in to GitHub, open the newest run with a green check, and download it under **Artifacts**. The Windows and macOS builds aren't signed by Microsoft or Apple: on Windows choose **More info**, **Run anyway**; on a Mac, open it once, then allow it in System Settings, Privacy & Security.
 
+The cars are by [Daniel Zhabotinsky](https://sketchfab.com/DanielZhabotinsky) (CC BY 4.0) and the scans are from [Poly Haven](https://polyhaven.com) (CC0): [cars](assets/bake/SOURCES.md), [scans](assets/scans/SOURCES.md).
+
 Copyright The LinuxGroove team. AGPL-3.0-or-later.

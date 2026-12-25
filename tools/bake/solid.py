@@ -43,8 +43,8 @@ for x in range(T.VALLEY[0], T.VALLEY[1], 192):
         c = chunk(hill, x, y, 192, 2.4)
         if c is not None:
             tris.append(c[0][c[2]])
-objs, _, _ = pickle.load(open(SRC + "/town.pkl", "rb"))
-tris += [o[2] for o in objs]
+objs, _, _, spots_ = pickle.load(open(SRC + "/town.pkl", "rb"))
+tris += [o[2] for o in objs] + [c["v"] for c in T.park(spots_)]
 tris = np.concatenate(tris).astype(np.float32)
 print(len(tris), "triangles", round(time.time() - t0), flush=True)
 rng = np.random.default_rng(2)

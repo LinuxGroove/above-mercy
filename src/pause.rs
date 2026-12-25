@@ -38,6 +38,8 @@ fn build(mut commands: Commands, fonts: Res<Fonts>, touch: Option<Res<ByTouch>>)
         } else {
             hints::list(p, &fonts);
         }
+        // the license asks for this wherever the cars are
+        p.spawn(says("Cars by Daniel Zhabotinsky, CC BY 4.0. Rock and concrete scans from Poly Haven.", &fonts.plain, 1.8));
     });
 }
 

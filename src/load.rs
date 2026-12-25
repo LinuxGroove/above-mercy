@@ -102,6 +102,21 @@ pub fn meshes(name: &str) -> Vec<Mesh> {
         .collect()
 }
 
+/// Two-byte numbers packed as how much each differs from the one before it in
+/// its row, all the low bytes first.
+pub fn from_steps(packed: &[u8], row: usize) -> Vec<u8> {
+    let (low, high) = packed.split_at(packed.len() / 2);
+    let mut out = Vec::with_capacity(packed.len());
+    for (l, h) in low.chunks_exact(row).zip(high.chunks_exact(row)) {
+        let mut v = 0u16;
+        for (l, h) in l.iter().zip(h) {
+            v = v.wrapping_add(u16::from_le_bytes([*l, *h]));
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    out
+}
+
 pub fn sampler(u: ImageAddressMode, v: ImageAddressMode, aniso: u16) -> ImageSampler {
     ImageSampler::Descriptor(ImageSamplerDescriptor {
         address_mode_u: u,

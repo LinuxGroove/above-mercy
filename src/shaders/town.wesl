@@ -16,6 +16,8 @@ import bevy_pbr::render::mesh_view_bindings::view;
 @group(3) @binding(10) var<uniform> from_sun: FromSun;
 // each piece of town: its lowest corner and what sort it is, its highest
 @group(3) @binding(11) var pieces: texture_2d<f32>;
+@group(3) @binding(12) var cars: texture_2d<f32>;
+@group(3) @binding(13) var sides: texture_2d<f32>;
 
 struct In {
     @location(0) position: vec3<f32>,
@@ -95,19 +97,6 @@ fn vertex(v: In) -> Out {
     return o;
 }
 
-const YM = -96.0;
-
-// what's across the street, along a way out of it
-fn across(p: vec3<f32>, r: vec3<f32>, back: vec3<f32>) -> vec3<f32> {
-    if abs(r.z) < 1e-3 || abs(p.z - YM) > 11.0 { return back; }
-    let side = sign(r.z);
-    let t = (YM + side * 10.6 - p.z) / r.z;
-    let q = p + r * max(t, 0.0);
-    let uv = vec2((q.x - 880.0) / 512.0, (q.y + 6.0) / 26.0);
-    if uv.y < 0.0 || uv.y > 1.0 || uv.x < 0.0 || uv.x > 1.0 { return back; }
-    let c = textureSampleLevel(street, street_sampler, vec2(uv.x, clamp(uv.y, 0.004, 0.996) * 0.5 + select(0.0, 0.5, side > 0.0)), 0.0);
-    return mix(back, c.rgb * c.rgb * 8.0, smoothstep(0.4, 0.6, c.a));
-}
 fn scan(uv: vec2<f32>, layer: i32) -> vec3<f32> {
     let c = textureSample(scan_color, scan_sampler, uv, layer).rgb;
     return c * c * 2.0;
@@ -330,6 +319,11 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
     let l = i.light.rgb;
     s.ambient = mix(l * l * 32.0, vec3(1.7, 1.75, 2.0) * (0.75 + 0.35 * ng.y), gone * 0.7);
     s.ao = i.light.a;
+    if (kind == 9 || kind == 11) && env.broke.x < 25.0 && abs(p.z - YM) < 7.5 {
+        let k = beside(p);
+        s.ambient *= k;
+        s.ao *= k;
+    }
     s.bent = normalize(i.bent + vec3(1e-4));
     var o = shade(env, sky, sky_sampler, s, eye);
     if s.rough < 0.3 && (kind == 9 || kind == 6 || kind == 7 || kind == 8 || kind == 0) {
@@ -340,7 +334,11 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
         let clear = sky_at(sky, sky_sampler, r, s.rough * 8.0);
         // what's lower than the street's own rim is wet road
         let road = s.ambient / PI * 0.10;
-        let now = across(p, r, mix(road, mix(had, clear, 0.7), smoothstep(-0.03, 0.03, r.y)));
+        var now = across(p, r, mix(road, mix(had, clear, 0.7), smoothstep(-0.03, 0.03, r.y)));
+        if kind == 9 && abs(p.z - YM) < 4.1 && gone < 0.05 {
+            let car = car_in(p, r);
+            now = mix(now, car.rgb, car.a);
+        }
         o += env_brdf(s.rough, max(dot(n, v), 0.0), mix(vec3(0.04), c, s.metal)) * (now - had) * s.hollow;
     }
     // the lights go out with the first of it

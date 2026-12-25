@@ -31,6 +31,8 @@ tools/bake/all.sh WORK 40                              # bakes the light, meshes
 | `src/hints.rs` | How to fly, on the screen until each control has been used, and the list on the pause page |
 | `src/breach.rs`, `src/shaders/flood.wesl` | The dam giving way (`--broken=seconds`), and where the flood's front is; the water, town, trees, spray and mist all ask `flood.wesl` |
 | `src/town.rs`, `tools/bake/town*.py`, `trees.py` | Mercy: built and lit by the bake, drawn by `town.wesl` and `tree.wesl` |
+| `src/cars.rs`, `src/shaders/car.wesl`, `tools/bake/cars.py` | The cars parked in Mercy (Daniel Zhabotinsky's, CC BY 4.0, credited on the pause page): three sizes by distance, panes you see through, and a baked shadow each throws on itself |
+| `src/shaders/street.wesl` | What the street looks like from its middle, for windows, puddles and car paint, and the shade and reflections of parked cars |
 | `src/film.rs` | The stand-in pilot, flying through `Sticks` as a player does |
 | `src/look.rs`, `src/load.rs` | The canyon, `Env` (the sun and the pilot, for every shader), loading bakes and scans |
 | `src/surfaces.rs` | The dam's face, the lake and the river |
