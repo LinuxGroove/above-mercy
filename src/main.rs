@@ -33,6 +33,8 @@ struct Asked {
     /// (z up), and its lens in millimetres.
     view: [f32; 7],
     exposure: f32,
+    /// Flies round for this many frames with the dam breaking, timing them.
+    bench: Option<u32>,
 }
 
 fn main() {
@@ -43,11 +45,13 @@ fn main() {
         v.split(',').zip(&mut view).for_each(|(s, d)| *d = s.trim().parse().unwrap_or(*d));
     }
     let size = opt("size").and_then(|s| s.split_once('x').and_then(|(w, h)| Some(UVec2::new(w.parse().ok()?, h.parse().ok()?)))).unwrap_or(UVec2::new(1920, 1080));
+    let bench = opt("bench").and_then(|v| v.parse::<u32>().ok());
     let asked = Asked {
         size,
         shot: opt("shot"),
-        after: opt("after").and_then(|v| v.parse().ok()).unwrap_or(4),
+        after: bench.map(|n| n + WARM).or(opt("after").and_then(|v| v.parse().ok())).unwrap_or(4),
         view,
+        bench,
         exposure: opt("exposure").and_then(|v| v.parse().ok()).unwrap_or(-2.65),
     };
     // how long the dam lasts with nobody helping: --sim=how many seeds
@@ -108,6 +112,9 @@ fn main() {
         .add_plugins((look::plugin, surfaces::plugin, air::plugin, water::plugin, pilot::plugin))
         .add_systems(Startup, camera)
         .add_systems(Update, shot.run_if(|a: Res<Asked>| a.shot.is_some()));
+    if bench.is_some() {
+        app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin).add_systems(Update, time_it);
+    }
     if hud {
         app.add_plugins(hud::plugin);
     }
@@ -160,12 +167,43 @@ fn shot(mut commands: Commands, asked: Res<Asked>, target: Res<Shot>, mut frame:
 
 /// Runs the dam's troubles in even steps.
 fn play(time: Res<Time>, asked: Res<Asked>, mut wall: ResMut<cracks::Wall>, mut left: Local<f32>) {
-    if asked.shot.is_some() || wall.over() {
+    if (asked.shot.is_some() && asked.bench.is_none()) || wall.over() {
         return;
     }
     *left = (*left + time.delta_secs()).min(0.1);
     while *left >= 1.0 / 60.0 {
         wall.step(1.0 / 60.0);
         *left -= 1.0 / 60.0;
+    }
+}
+
+/// Frames drawn before the timing starts.
+const WARM: u32 = 60;
+
+/// Turns the camera about the dam and writes down how long frames take.
+fn time_it(asked: Res<Asked>, mut frame: Local<u32>, mut last: Local<Option<std::time::Instant>>, mut took: Local<Vec<f32>>, mut cam: Query<&mut Transform, With<Camera3d>>, store: Res<bevy::diagnostic::DiagnosticsStore>) {
+    *frame += 1;
+    let now = std::time::Instant::now();
+    if let Some(l) = last.replace(now)
+        && *frame > WARM
+    {
+        took.push((now - l).as_secs_f32() * 1000.0);
+    }
+    let v = asked.view;
+    let a = (*frame as f32 / asked.after as f32 * std::f32::consts::TAU).sin() * 0.12;
+    for mut t in &mut cam {
+        let (eye, to) = (turned(v[0], v[1], v[2]), turned(v[3], v[4], v[5]));
+        *t = Transform::from_translation(to + Quat::from_rotation_y(a) * (eye - to)).looking_at(to, Vec3::Y);
+    }
+    if *frame == asked.after - 1 {
+        let mean = took.iter().sum::<f32>() / took.len() as f32;
+        took.sort_by(f32::total_cmp);
+        let at = |q: f32| took[((took.len() - 1) as f32 * q) as usize];
+        println!("{}x{}: {:.2} ms a frame ({:.0} fps), median {:.2}, slowest 1% {:.2}, worst {:.2}", asked.size.x, asked.size.y, mean, 1000.0 / mean, at(0.5), at(0.99), at(1.0));
+        let mut parts: Vec<(String, f64)> = store.iter().filter(|d| d.path().as_str().contains("elapsed")).filter_map(|d| Some((d.path().as_str().to_string(), d.average()?))).collect();
+        parts.sort_by(|a, b| b.1.total_cmp(&a.1));
+        for (n, t) in parts.iter().filter(|p| p.1 > 0.02) {
+            println!("  {t:7.3} ms  {n}");
+        }
     }
 }

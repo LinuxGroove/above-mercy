@@ -4,6 +4,7 @@
 use bevy::core_pipeline::tonemapping::tonemapping;
 use bevy::core_pipeline::{Core3d, Core3dSystems, FullscreenShader};
 use bevy::prelude::*;
+use bevy::render::diagnostic::RecordDiagnostics;
 use bevy::render::extract_component::{ComponentUniforms, DynamicUniformIndex, ExtractComponent, ExtractComponentPlugin, UniformComponentPlugin};
 use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
 use bevy::render::render_asset::RenderAssets;
@@ -280,10 +281,14 @@ fn bind(
 pub fn march(view: ViewQuery<(&DynamicUniformIndex<Air>, &AirBinds)>, pipes: Res<Pipes>, cache: Res<PipelineCache>, mut ctx: RenderContext) {
     let (index, binds) = view.into_inner();
     let Some(p) = cache.get_compute_pipeline(pipes.march) else { return };
+    let rec = ctx.diagnostic_recorder();
+    let rec = rec.as_deref();
     let mut pass = ctx.command_encoder().begin_compute_pass(&ComputePassDescriptor { label: Some("air_march"), ..default() });
+    let span = rec.pass_span(&mut pass, "air_march");
     pass.set_pipeline(p);
     pass.set_bind_group(0, &binds.march, &[index.index()]);
     pass.dispatch_workgroups(GRID.x.div_ceil(8), GRID.y.div_ceil(8), 1);
+    span.end(&mut pass);
 }
 
 fn full_pass<'a>(ctx: &'a mut RenderContext, view: &'a TextureView, label: &'static str, load: bool) -> wgpu::RenderPass<'a> {
@@ -299,10 +304,14 @@ fn full_pass<'a>(ctx: &'a mut RenderContext, view: &'a TextureView, label: &'sta
 pub fn apply(view: ViewQuery<(&ViewTarget, &DynamicUniformIndex<Air>, &AirBinds)>, pipes: Res<Pipes>, cache: Res<PipelineCache>, mut ctx: RenderContext) {
     let (target, index, binds) = view.into_inner();
     let Some(p) = pipes.apply.and_then(|(_, id)| cache.get_render_pipeline(id)) else { return };
+    let rec = ctx.diagnostic_recorder();
+    let rec = rec.as_deref();
     let mut pass = full_pass(&mut ctx, target.main_texture_view(), "air_apply", true);
+    let span = rec.pass_span(&mut pass, "air_apply");
     pass.set_pipeline(p);
     pass.set_bind_group(0, &binds.apply, &[index.index()]);
     pass.draw(0..3, 0..1);
+    span.end(&mut pass);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -321,8 +330,12 @@ fn grade(
     let (Some(p), Some(cube)) = (pipes.grade.and_then(|(_, id)| cache.get_render_pipeline(id)), images.get(&maps.grade)) else { return };
     let post = target.post_process_write();
     let group = device.create_bind_group("grade", &cache.get_bind_group_layout(&pipes.grade_layout), &BindGroupEntries::sequential((post.source, &pipes.smp, u, &cube.texture_view)));
+    let rec = ctx.diagnostic_recorder();
+    let rec = rec.as_deref();
     let mut pass = full_pass(&mut ctx, post.destination, "grade", false);
+    let span = rec.pass_span(&mut pass, "grade");
     pass.set_pipeline(p);
     pass.set_bind_group(0, &group, &[index.index()]);
     pass.draw(0..3, 0..1);
+    span.end(&mut pass);
 }

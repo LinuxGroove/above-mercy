@@ -3,6 +3,7 @@
 
 use bevy::core_pipeline::{Core3d, Core3dSystems};
 use bevy::prelude::*;
+use bevy::render::diagnostic::RecordDiagnostics;
 use bevy::render::extract_component::{ComponentUniforms, DynamicUniformIndex};
 use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
 use bevy::render::render_asset::RenderAssets;
@@ -290,12 +291,16 @@ fn step(
 ) {
     let (Some(group), Some(maps), Some(next), Some(jets)) = (group, maps, next, jets) else { return };
     let (Some(p), Some(a), Some(b)) = (cache.get_compute_pipeline(pipes.mist), images.get(&maps.mist), images.get(&next.next)) else { return };
+    let rec = ctx.diagnostic_recorder();
+    let rec = rec.as_deref();
     for _ in 0..jets.steps {
         {
             let mut pass = ctx.command_encoder().begin_compute_pass(&ComputePassDescriptor { label: Some("mist"), ..default() });
+            let span = rec.pass_span(&mut pass, "mist");
             pass.set_pipeline(p);
             pass.set_bind_group(0, &group.0, &[]);
             pass.dispatch_workgroups(GRID.x.div_ceil(4), GRID.y.div_ceil(4), GRID.z.div_ceil(4));
+            span.end(&mut pass);
         }
         ctx.command_encoder().copy_texture_to_texture(b.texture.as_image_copy(), a.texture.as_image_copy(), Extent3d { width: GRID.x, height: GRID.y, depth_or_array_layers: GRID.z });
     }
@@ -314,6 +319,8 @@ fn draw(
     if jets.jets.is_empty() {
         return;
     }
+    let rec = ctx.diagnostic_recorder();
+    let rec = rec.as_deref();
     let mut pass = ctx.command_encoder().begin_render_pass(&RenderPassDescriptor {
         label: Some("spray"),
         color_attachments: &[Some(RenderPassColorAttachment { view: target.main_texture_view(), depth_slice: None, resolve_target: None, ops: Operations { load: LoadOp::Load, store: StoreOp::Store } })],
@@ -321,6 +328,7 @@ fn draw(
         depth_stencil_attachment: Some(RenderPassDepthStencilAttachment { view: z, depth_ops: None, stencil_ops: None }),
         ..default()
     });
+    let span = rec.pass_span(&mut pass, "spray");
     pass.set_pipeline(p);
     pass.set_bind_group(0, &group.0, &[index.index()]);
     pass.set_index_buffer(*pipes.index.slice(..), IndexFormat::Uint32);
@@ -328,4 +336,5 @@ fn draw(
         let n = (j.more.z as u32).min(pipes.quads);
         pass.draw_indexed(0..n * 6, 0, i as u32..i as u32 + 1);
     }
+    span.end(&mut pass);
 }
