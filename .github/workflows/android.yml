@@ -1,0 +1,63 @@
+name: Android
+
+# Builds the Android APK with cargo-ndk and Gradle. Run it by hand
+# (workflow_dispatch) or from a published release, which gets the APK.
+#
+# NOT READY YET: the game is a desktop program today. Before this can pass the
+# game needs an Android entry point (a library with crate-type cdylib and a
+# #[bevy_main] function, bevy's android-game-activity feature), and its
+# assets() in src/load.rs reads plain files, which an APK doesn't have, so
+# they'd have to come through Android's asset manager. The first step says so
+# and stops until the Cargo.toml has the cdylib; the rest is the usual bevy
+# recipe (bevy's examples/mobile/android_example) for when it does.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write  # attach the APK to a release
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Is the game ready for Android?
+        run: |
+          if ! grep -q 'cdylib' Cargo.toml || [ ! -d android ]; then
+            echo "::error::The game has no Android entry point yet: it needs a cdylib library target and an android/ Gradle project (see the comment at the top of this workflow)."
+            exit 1
+          fi
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+      - name: Build the native library
+        run: |
+          cargo ndk -t arm64-v8a -o android/app/src/main/jniLibs build --release --locked --lib
+      - name: Build the APK
+        working-directory: android
+        run: ./gradlew --no-daemon assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: above-mercy-android
+          path: android/app/build/outputs/apk/release/*.apk
+          retention-days: 5
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" android/app/build/outputs/apk/release/*.apk --clobber

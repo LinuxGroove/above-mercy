@@ -1,0 +1,96 @@
+name: Windows and macOS
+
+# Builds the game for Windows (x86_64) and macOS (a universal, ad-hoc signed
+# app), each in a zip with its assets beside the program, where the game looks
+# for them. Releases attach the zips; run it by hand to try a branch. Every
+# push to main builds Windows only (macOS builds two targets).
+on:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write  # attach the zips to a release
+
+env:
+  CARGO_TERM_COLOR: always
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+jobs:
+  build:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(github.event_name == 'push' && '[{"os":"windows","runner":"windows-latest"}]' || '[{"os":"windows","runner":"windows-latest"},{"os":"macos","runner":"macos-latest"}]') }}
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Stamp the version
+        id: version
+        run: echo "version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)+$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.os == 'macos' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Build for Windows
+        if: matrix.os == 'windows'
+        run: |
+          cargo build --release --locked
+          mkdir -p dist/above-mercy
+          cp target/release/above-mercy.exe LICENSE dist/above-mercy/
+          cp -r assets dist/above-mercy/assets
+          cd dist && 7z a -tzip "above-mercy-${{ steps.version.outputs.version }}-windows-x86_64.zip" above-mercy >/dev/null
+      - name: Build for macOS
+        if: matrix.os == 'macos'
+        run: |
+          v=${{ steps.version.outputs.version }}
+          for t in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --release --locked --target "$t"
+          done
+          app="dist/Above Mercy.app"
+          mkdir -p "$app/Contents/MacOS"
+          lipo -create -output "$app/Contents/MacOS/above-mercy" target/{aarch64,x86_64}-apple-darwin/release/above-mercy
+          # the game looks for assets/ beside its program
+          cp -r assets "$app/Contents/MacOS/assets"
+          # macOS wants plain numbers in the app's version
+          short=${v%%+*}
+          cat > "$app/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>Above Mercy</string>
+            <key>CFBundleDisplayName</key><string>Above Mercy</string>
+            <key>CFBundleIdentifier</key><string>com.linuxgroove.abovemercy</string>
+            <key>CFBundleExecutable</key><string>above-mercy</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>$short</string>
+            <key>CFBundleVersion</key><string>$short</string>
+            <key>LSMinimumSystemVersion</key><string>12.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          PLIST
+          codesign --force --deep -s - "$app"
+          cp LICENSE dist/
+          cd dist && zip -q -r -y "above-mercy-$v-macos.zip" "Above Mercy.app" LICENSE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: above-mercy-${{ matrix.os }}
+          path: dist/*.zip
+          retention-days: 5
+      - name: Attach to the release
+        if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && github.ref_type == 'tag')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref_name }}
+        run: gh release upload "$TAG" dist/*.zip --clobber
