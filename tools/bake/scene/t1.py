@@ -1,0 +1,10 @@
+from S import *
+reset()
+sky('s',55,24,cloud=None,dustI=1.6,exp=-2.6)
+rn=rock_mat(True);rf=rock_mat(False)
+terrain('near',rn,adapt=3.);terrain('mid',rf,hole=(-418,758,-558,558));terrain('far',rf,hole=(-1490,4190,-1490,1490))
+pl=concrete();dam(conc_mat(),pl)
+water('lake',200,-9000,60,-6000,6000)
+water('river',-9,40,6000,-60,60)
+cam((330,-30,95),(0,5,112),24)
+render('/root/dam/w/t1.png',spp=24,scale=.5,exr=False)
