@@ -227,7 +227,7 @@ fn pipelines(mut pipes: ResMut<Pipes>, cache: Res<PipelineCache>, views: Query<&
             label: Some("spray".into()),
             layout: vec![pipes.spray_layout.clone()],
             vertex: VertexState { shader: SPRAY, entry_point: Some("vertex".into()), ..default() },
-            fragment: Some(FragmentState { shader: SPRAY, targets: vec![Some(ColorTargetState { format, blend: Some(BlendState { color: over, alpha: over }), write_mask: ColorWrites::COLOR })], ..default() }),
+            fragment: Some(FragmentState { shader: SPRAY, targets: vec![Some(ColorTargetState { format, blend: Some(BlendState { color: over, alpha: over }), write_mask: ColorWrites::ALL })], ..default() }),
             depth_stencil: Some(DepthStencilState { format: TextureFormat::Depth32Float, depth_write_enabled: Some(false), depth_compare: Some(CompareFunction::GreaterEqual), stencil: default(), bias: default() }),
             ..default()
         });

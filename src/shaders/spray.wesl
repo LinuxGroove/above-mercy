@@ -55,15 +55,15 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
     let kind = rnd(&s);
     let m = l.mouths[u32(rnd(&s) * 11.99)].xyz + vec3(gauss(&s), gauss(&s), gauss(&s)) * 0.14;
     let strong = exp(gauss(&s) * 0.13);
-    var v0 = l.out.xyz * l.out.w * strong + vec3(gauss(&s) * 0.05, gauss(&s) * 0.065, gauss(&s) * 0.085) * l.out.w;
+    var v0 = l.out.xyz * l.out.w * strong + vec3(gauss(&s) * 0.04, gauss(&s) * 0.05, gauss(&s) * 0.05) * l.out.w;
     // it comes in surges
     let surge = noise2(vec2(left * 0.55, l.more.y)).x + 0.6 * noise2(vec2(left * 1.9, l.more.y + 9.0)).x;
     v0 *= 1.0 + 0.14 * surge;
-    let hangs = kind > 0.78;
-    let loose = kind > 0.50 && !hangs;
+    let hangs = kind > 0.84;
+    let loose = kind > 0.52 && !hangs;
     var drag = 0.03 + 0.10 * rnd(&s);
     if loose { drag = 0.10 + 0.45 * rnd(&s) * rnd(&s); }
-    if hangs { drag = 0.9 + 2.2 * rnd(&s); }
+    if hangs { drag = 0.28 + 0.65 * rnd(&s); }
     let spell = select(0.34, 0.9, loose) * (0.4 + 1.4 * rnd(&s));
     var d = pcg(quad * 2654435u + u32(i32(turn) + 4096) * 9973u + u32(l.more.y));
     var a = t - left + (rnd(&d) - 0.5) * spell;
@@ -71,6 +71,13 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
         o.clip = vec4(0.0, 0.0, -1.0, 1.0);
         return o;
     }
+    // water that left together falls together: thick ropes and thin places
+    // between them, further apart the longer it has fallen
+    let side0 = normalize(vec3(-l.out.z, 0.0, l.out.x));
+    let across = dot(v0 - l.out.xyz * l.out.w, side0) / l.out.w * 26.0 + dot(m - l.at.xyz, side0) * 0.5;
+    let when = t - a + dot(v0, l.out.xyz) / l.out.w * 0.35;
+    let rope = noise2(vec2(across, when * 1.7 + l.more.y)).x + 0.6 * noise2(vec2(across * 2.7 + 5.0, when * 4.6 + l.more.y)).x;
+    let tear = smoothstep(0.3, 3.2, a);
     drag *= 0.8 + 0.5 * rnd(&d);
     v0 += vec3(gauss(&d), gauss(&d), gauss(&d)) * select(0.16, 0.8, loose);
     let end = vec3(1.2, -9.8 / drag, -0.7);
@@ -93,20 +100,21 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
         o.clip = vec4(0.0, 0.0, -1.0, 1.0);
         return o;
     }
-    var wide = (0.22 + 0.34 * rnd(&d)) * (0.55 + 0.6 * l.at.w) + 0.085 * a;
+    var wide = (0.14 + 0.30 * rnd(&d) * rnd(&d)) * (0.6 + 0.6 * l.at.w) + 0.055 * a;
     var much = 0.95;
     var layer = clamp(floor(a * 2.0 + rnd(&d) * 4.0 - 0.5), 0.0, 9.0);
     if loose {
-        wide = 0.40 + 0.5 * rnd(&d) + 0.16 * a;
+        wide = 0.30 + 0.4 * rnd(&d) + 0.12 * a;
         layer = 10.0 + floor(rnd(&d) * 5.99);
         much = 0.9;
     }
     if hangs {
-        wide = 0.4 + 0.55 * a;
-        much = 0.10 * exp(-a * 0.12);
+        wide = 0.3 + 0.45 * a;
+        much = 0.085 * exp(-a * 0.12) * smoothstep(0.4, 4.5, a);
         layer = -1.0;
     }
     if !hangs { much *= mix(1.0, 0.5, smoothstep(1.5, 5.5, a)); }
+    if !hangs { much *= mix(1.0, smoothstep(-0.32, 0.30, rope), 0.35 + 0.6 * tear); }
     much *= saturate(1.0 + 1.3 * surge) * smoothstep(0.0, 0.5, l.at.w * 3.0);
     much *= 1.0 - smoothstep(LIFE * 0.85, LIFE, a);
     // soft puffs right in front of the eye only smear the picture
@@ -144,7 +152,8 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
     let ph = hg(cs, 0.82) * 0.5 + hg(cs, 0.1) * 0.5;
     let e = vis * (exp(-od) * ph * 1.5 + exp(-od * 0.3) * 0.075 + exp(-od * 0.07) * 0.03);
     // white water gives back nearly all of it
-    o.color = env.sun_color.rgb * e * 2.05 + amb * 1.4 * (0.45 + 0.55 * exp(-od * 0.18)) * (0.7 + 0.3 * vis);
+    let lump = select(0.62 + 0.75 * smoothstep(-0.55, 0.65, rope), 0.95, hangs);
+    o.color = (env.sun_color.rgb * e * 1.9 + amb * 2.0 * (0.5 + 0.5 * exp(-od * 0.18)) * (1.0 - 0.3 * vis)) * lump;
     // and the air between
     let uv = vec2(o.clip.x, -o.clip.y) / o.clip.w * 0.5 + 0.5;
     let z = dot(to, normalize(air.clip_to_dir[2].xyz));
@@ -160,13 +169,14 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     var c = i.color;
     if i.q.w < 0.0 {
         let r = saturate(1.0 - dot(i.q.xy, i.q.xy));
-        let n = noise2(i.q.xy * vec2(1.0, i.seed.y) * 1.3 + i.seed.x * 97.0).x;
-        a *= r * r * saturate(0.6 + n * 1.3);
+        let at = i.q.xy * vec2(1.0, i.seed.y) + i.seed.x * 97.0;
+        let n = noise2(at * 1.6).x + 0.6 * noise2(at * 4.3).x;
+        a *= r * r * smoothstep(-0.35, 0.65, n) * 1.5;
     } else {
         let w = textureSample(drops, drops_sampler, i.q.xy * 0.5 + 0.5, i32(i.q.w + 0.5));
         a *= w.r;
         // light gets lost in the thick of it and gathers in the thin
-        c *= mix(0.62 + 0.55 * w.g, 0.30 + 0.98 * w.g, i.deep);
+        c *= mix(0.50 + 0.72 * w.g, 0.30 + 0.98 * w.g, i.deep);
     }
     // softened where it meets anything solid
     let z0 = textureLoad(depth, vec2<i32>(i.clip.xy), 0);

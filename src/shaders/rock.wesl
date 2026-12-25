@@ -197,9 +197,43 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
         s.rough = 0.88;
     } else if kind == 1 {
         let a = wrap(p, ng, w, 5, 2.6, dx, dy);
-        base *= mix(vec3(1.0), a.color * 2.0, 0.7);
-        n = normalize(ng + a.n * 0.6);
-        hollow = mix(0.8, 1.0, a.height);
+        let b = wrap(p + 5.3, ng, w, 5, 0.9, dx, dy);
+        base *= mix(vec3(1.0), a.color * 2.0, 0.7) * mix(vec3(1.0), b.color * 2.0, 0.5);
+        n = normalize(ng + a.n * 0.6 + b.n * 0.5);
+        hollow = mix(0.8, 1.0, a.height) * mix(0.8, 1.0, b.height);
+        // poured in lengths round the arch, and rained on for ninety years
+        let round = atan2(-p.z, 260.0 - p.x) * 246.0;
+        let px = max(length(dx), length(dy));
+        let joint = abs(fract(round / 5.8) - 0.5) * 5.8;
+        let line = (1.0 - smoothstep(0.012, 0.03 + px, 2.9 - joint)) * saturate(0.05 / max(px, 0.02));
+        hollow *= 1.0 - 0.6 * line;
+        let up = saturate(ng.y);
+        let runs = noise2(vec2(round * 1.9, p.y * 0.10)).x + 0.7 * noise2(vec2(round * 6.3, p.y * 0.22 + 9.0)).x;
+        base *= 1.0 - 0.42 * smoothstep(0.02, 0.55, runs) * (1.0 - up);
+        base *= 1.0 - 0.30 * smoothstep(0.0, 0.5, noise2(p.xz * 0.9).x + 0.5 * noise2(p.xz * 3.7).x) * up;
+    } else if kind == 2 {
+        // the road over the top: worn asphalt, patched, with its paint
+        let c = vec2(260.0 - p.x, -p.z);
+        let r = length(c);
+        let round = atan2(c.y, c.x) * r;
+        let a = wrap(p, ng, w, 5, 0.55, dx, dy);
+        let px = max(length(dx), length(dy));
+        let wear = noise2(vec2(round * 0.35, r * 1.7)).x * 0.6 + noise2(vec2(round, r) * 2.9).x * 0.5;
+        // wheels polish two tracks in each lane
+        let lane = abs(abs(r - 252.9) - 2.9);
+        let track = exp(-pow((lane - 0.85) / 0.45, 2.0));
+        base *= (1.15 + 0.7 * wear + 0.35 * track) * mix(vec3(1.0), a.color * 2.0, 0.8);
+        let old = smoothstep(0.02, 0.05, abs(noise2(vec2(round, r) * 0.42).x) + px * 0.4);
+        base *= mix(0.45, 1.0, old);
+        let to_mid = abs(abs(r - 252.9) - 0.16);
+        let to_edge = abs(abs(r - 252.9) - 5.35);
+        let keep = smoothstep(-0.55, 0.05, 0.35 - wear);
+        let e = max(px * 0.6, 0.008);
+        base = mix(base, vec3(0.55, 0.33, 0.05), (1.0 - smoothstep(0.055 - e, 0.055 + e, to_mid)) * keep * 0.85);
+        base = mix(base, vec3(0.52, 0.51, 0.48), (1.0 - smoothstep(0.06 - e, 0.06 + e, to_edge)) * keep * 0.85);
+        n = normalize(ng + a.n * 0.5);
+        s.rough = 0.78 - 0.15 * track;
+        hollow = mix(0.7, 1.0, a.height);
     }
     s.albedo = base;
     s.n = n;

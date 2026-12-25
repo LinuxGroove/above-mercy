@@ -59,10 +59,14 @@ fn fragment(@builtin(position) at: vec4<f32>) -> Two {
     var m1 = vec3(0.0);
     var m2 = vec3(0.0);
     var near = 0.0;
+    // how much of this is falling water, which never stays put
+    var water = 0.0;
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
             let q = clamp(i + vec2(x, y), vec2(0), top);
-            let c = split(squash(textureLoad(color, q, 0).rgb));
+            let raw = textureLoad(color, q, 0);
+            let c = split(squash(raw.rgb));
+            water += raw.a / 9.0;
             let d = vec2(f32(x), f32(y)) + s.now.xy;
             let w = exp(-2.3 * dot(d, d));
             sum += vec4(c, 1.0) * w;
@@ -96,7 +100,7 @@ fn fragment(@builtin(position) at: vec4<f32>) -> Two {
         h = m1 + d / k;
         // a fast turn leans on the fresh frame
         let speed = length((old - uv) * size);
-        c = mix(h, fresh, clamp(s.now.w + speed * 0.002, 0.0, 0.25));
+        c = mix(h, fresh, clamp(s.now.w + speed * 0.002, 0.0, 0.25) * (1.0 - saturate(water)) + 0.4 * saturate(water));
     }
     o.out = vec4(spread(join(c)), 1.0);
     o.keep = o.out;

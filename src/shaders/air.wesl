@@ -94,7 +94,8 @@ fn march(@builtin(global_invocation_id) id: vec3<u32>) {
                 if m > 1e-5 {
                     // billows finer than the grid holds
                     let c = curl(p / 13.0, t * 0.9);
-                    m *= saturate((c - 0.30) * 4.0) * 1.6;
+                    let finer = noise3(p / 4.1 + vec3(t * 0.25, t * 0.9, 0.0));
+                    m *= smoothstep(0.12, 0.62, c + (finer - 0.5) * 0.35) * 1.5;
                 }
                 m *= air.haze.z;
             }

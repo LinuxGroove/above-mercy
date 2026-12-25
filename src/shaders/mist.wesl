@@ -42,7 +42,7 @@ fn step(@builtin(global_invocation_id) id: vec3<u32>) {
             let d = distance(p.xz, mid) / wide;
             let near = exp(-d * d);
             v += vec3(l.out.x * 1.5, -min(9.8 * fall, 16.0) * 0.75, l.out.z * 1.5) * near * min(pow_ * 1.4, 1.0);
-            made += near * pow_ * (0.0035 + 0.00016 * drop);
+            made += near * pow_ * smoothstep(4.0, 45.0, drop) * (0.0012 + 0.00013 * drop);
         }
         // where it lands
         let fall = sqrt(2.0 * (l.at.y + 7.0) / 9.8);

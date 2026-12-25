@@ -96,24 +96,29 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     g += normalize(vec2(dpdx(away) , dpdy(away)) + 1e-6) * chipped * 0.0;
     hollow *= 1.0 - chipped * 0.25;
     // water: dark where it soaks in, bright where it runs in sheets
-    let bend = fbm2(vec2(m.x * 0.35, m.y * 0.018), 2) * 2.2;
-    let down = m.y + env.sun.w * 7.0;
-    let r1 = noise2(vec2((m.x + bend) * 0.9, down * 0.030));
-    let r2 = noise2(vec2((m.x + bend) * 2.7, down * 0.055 + 3.0));
-    let r3 = noise2(vec2((m.x + bend) * 7.5, down * 0.16 + 7.0));
-    let r4 = noise2(vec2((m.x + bend) * 19.0, down * 0.45 + 11.0));
+    // It never runs straight: threads part and meet again round the rough of
+    // the wall, and thicker waves of it roll down over them.
+    let bend = (fbm2(vec2(m.x * 0.35, m.y * 0.05), 2) * 2.0 + fbm2(vec2(m.x * 1.1, m.y * 0.30) + 40.0, 3) * 0.75);
+    let fine_bend = fbm2(vec2(m.x * 3.4, m.y * 1.1) + 70.0, 2) * 0.16;
+    let down = m.y + env.sun.w * 5.5;
+    let r1 = noise2(vec2((m.x + bend) * 0.8, down * 0.045));
+    let r2 = noise2(vec2((m.x + bend) * 2.3, down * 0.13 + 3.0));
+    let r3 = noise2(vec2((m.x + bend + fine_bend) * 6.1, down * 0.42 + 7.0));
+    let r4 = noise2(vec2((m.x + bend + fine_bend) * 15.0, down * 1.3 + 11.0));
+    let roll = noise2(vec2(m.x * 0.7 + bend * 0.6, down * 0.75 + fbm2(vec2(m.x * 1.9, down * 0.2), 2) * 1.8));
     // the finest runs only where the picture can hold them
-    let f3 = 1.0 - smoothstep(0.05, 0.13, px);
-    let f4 = 1.0 - smoothstep(0.02, 0.05, px);
-    let sheet = r1.x * 0.9 + r2.x * 0.7 + r3.x * 0.5 * f3 + r4.x * 0.35 * f4;
+    let f3 = 1.0 - smoothstep(0.05, 0.14, px);
+    let f4 = 1.0 - smoothstep(0.02, 0.06, px);
+    let sheet = r1.x * 0.8 + r2.x * 0.55 + r3.x * 0.45 * f3 + r4.x * 0.35 * f4 + roll.x * 0.55;
     let wet = smoothstep(0.08, 0.50, wet0 * (1.0 + 0.8 * r1.x + 0.6 * noise2(vec2(m.x * 1.4, m.y * 0.012)).x));
-    let foam = smoothstep(0.20, 0.75, sheet * 1.1 + wet0 * 1.25 - 0.55) * smoothstep(0.25, 0.8, wet0);
-    c *= 1.0 - wet * vec3(0.55, 0.54, 0.50);
-    rough = mix(rough, 0.24 - 0.10 * f4, wet * 0.9);
-    let lean = r1.y * 0.9 * 0.05 + r2.y * 2.7 * 0.022 + r3.y * 7.5 * 0.010 * f3 + r4.y * 19.0 * 0.005 * f4;
-    g = mix(g, g * 0.45 + vec2(lean, 0.0), wet);
-    c = mix(c, vec3(0.80, 0.83, 0.85), foam * 0.75);
-    rough = mix(rough, 0.6, foam);
+    let foam = smoothstep(0.15, 1.05, sheet * 1.1 + wet0 * 1.25 - 0.50) * smoothstep(0.25, 0.8, wet0);
+    c *= 1.0 - wet * vec3(0.50, 0.49, 0.45);
+    rough = mix(rough, 0.26 - 0.08 * f4, wet * 0.9);
+    let lean = r1.y * 0.8 * 0.05 + r2.y * 2.3 * 0.022 + r3.y * 6.1 * 0.010 * f3 + r4.y * 15.0 * 0.005 * f4;
+    let tip = roll.z * 0.75 * 0.10 * f3;
+    g = mix(g, g * 0.45 + vec2(lean, tip), wet);
+    c = mix(c, vec3(0.74, 0.77, 0.79), foam * 0.72);
+    rough = mix(rough, 0.55, foam);
     // the grime and damp that gather round a crack
     c *= 1.0 - (0.42 * exp(-away * 1.5) + 0.25 * exp(-away * 6.0)) * smoothstep(0.01, 0.10, wide);
     // the crack itself
