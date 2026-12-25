@@ -103,8 +103,8 @@ def smear(a, s):
 # Each picture is a crowd of torn water rather than one piece: small copies of
 # the simulation, from about the same moment, strung down a rope that wanders.
 # How far along they are, how many, how small, and how far they stray.
-jobs = [(t, int(16 + 26 * t), 0.24 - 0.10 * t, 0.07 + 0.15 * t) for _ in range(2) for t in np.linspace(0.1, 0.8, 10)]
-jobs += [(1.0, n, z, 0.27) for n, z in ((5, 0.12), (8, 0.11), (12, 0.10), (16, 0.09), (22, 0.08), (30, 0.07))]
+jobs = [(t, int(16 + 26 * t), 0.16 - 0.07 * t, 0.07 + 0.15 * t) for _ in range(2) for t in np.linspace(0.1, 0.8, 10)]
+jobs += [(1.0, n, z, 0.27) for n, z in ((5, 0.09), (8, 0.08), (12, 0.07), (16, 0.065), (22, 0.06), (30, 0.055))]
 water = []
 for f in files:
     q = np.load(f)
