@@ -1,0 +1,18 @@
+[package]
+name = "above-mercy-android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Above Mercy as the library Android's app loads (android/)"
+
+[lib]
+name = "above_mercy_android"
+crate-type = ["cdylib"]
+# nothing here runs anywhere but on Android
+test = false
+doctest = false
+
+# not under a target: Bevy's derives look for it here
+[dependencies]
+bevy = { version = "0.20.1", features = ["android-game-activity"] }
+above-mercy = { path = "../.." }

@@ -138,7 +138,7 @@ pub fn plugin(app: &mut App) {
 }
 
 fn photo(name: &str) -> Image {
-    let im = image::open(load::assets().join(name)).unwrap_or_else(|e| panic!("{name}: {e}")).to_rgba8();
+    let im = load::picture(name).to_rgba8();
     let (w, h) = im.dimensions();
     let (data, n) = load::mips(im.into_raw(), w as usize, h as usize, false);
     let mut out = load::raw(data, w, h, 1, TextureFormat::Rgba8Unorm, n);

@@ -12,6 +12,8 @@ target/release/above-mercy --shot=a.png --size=2560x1440 --ahead=170 --spray=120
 target/release/above-mercy --shot=a.png --size=2560x1440 --ahead=190 --bench=600               # frame times, and each pass on the graphics card
 target/release/above-mercy --film=folder --seconds=30 --from=0 --ahead=150 --hud               # a stand-in pilot flies a take, saved frame by frame
 VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json tools/shoot.sh a.png --size=960x540 --scans=512 --after=10   # with no graphics card (about 1 s a frame)
+cargo run -- --touch --size=1280x720                   # the phone's sticks and buttons, a mouse being one finger
+tools/android.sh [arm64-v8a|x86_64]                    # the Android APK (needs the SDK and NDK; android/README.md)
 tools/bake/all.sh WORK 40                              # bakes the light, meshes and maps again (Python, embree, bpy)
 ```
 
@@ -21,6 +23,7 @@ tools/bake/all.sh WORK 40                              # bakes the light, meshes
 
 | Path | What |
 |---|---|
+| `src/lib.rs`, `src/main.rs` | The game as a library (`run()`, the command line, the app), and the program that calls it; Android loads the library its own way (`crates/android`) |
 | `src/cracks.rs` | `Wall`: the dam's troubles with no nodes and nothing drawn. Cracks find their way through `bake/dam_give.png`, open, fork and leak; grout stops them; the damage and wet maps the shaders read |
 | `src/pilot.rs` | `Pilot` (flying, the lance, the camera), `Sticks` (what the player asks for, from any device), the suit, flames and grout jet |
 | `src/film.rs` | The stand-in pilot, flying through `Sticks` as a player does |
@@ -29,6 +32,10 @@ tools/bake/all.sh WORK 40                              # bakes the light, meshes
 | `src/water.rs` | Leaks as jets: the mist worked out in a grid each frame, and up to 1.5 million spray quads placed by the vertex shader |
 | `src/air.rs`, `src/smooth.rs` | Haze and light shafts, the film grade, and gathering frames into smooth edges |
 | `src/hud.rs` | The clock, people out, dam strength, grout |
+| `src/pause.rs` | Pausing, quitting, F11, and holding the mouse |
+| `src/touch.rs`, `touch/glass.rs` | Playing by touch, as in Potluck: two sticks with glass buttons round them, into `Sticks` |
+| `android/`, `crates/android/` | The app round the game on Android, and the library it loads |
+| `snap/`, `.github/workflows/`, `tools/version.sh`, `tools/pack-assets.sh` | Builds: the version from git, and the assets every build ships (only the scans `load.rs` names) |
 | `src/shaders/` | WESL; `common.wesl` goes in front of each, `flow.wesl` is shared by the mist and the spray |
 | `assets/bake/` | Made by `tools/bake/`; `assets/scans/` are Poly Haven scans (CC0, `SOURCES.md`) |
 
@@ -47,3 +54,11 @@ tools/bake/all.sh WORK 40                              # bakes the light, meshes
 - `Wall` steps the same from the same seed: draw dice only from `Dice`.
 - Art is our own or CC0/CC BY. Player text is plain, short US English.
 - Nobody is ever shown hurt.
+
+## Builds
+
+- `snap.yml` builds the snap (amd64 and arm64), `desktop.yml` Windows and a universal macOS app, `android.yml` an arm64 APK and starts an x86_64 one in an emulator. Pushes to `main` build everything; pull requests build the snap, and the others only when they touch how those are built. A published release gets the zips and the APK attached.
+- With the `STORE_LOGIN` secret set, pushes to `main` publish the snap to **edge** and releases to **candidate**; stable is by hand. Pull requests never publish.
+- Versions are `vYYYY.WW.MINOR` tags, worked out by `tools/version.sh`; CI writes the answer to `VERSION`, which `build.rs` reads. Nobody edits it.
+- `load::bytes` and `load::picture` find assets beside the program, in a Mac app's `Resources`, in the source tree, or in the APK. Read assets only through them, or Android can't.
+- A phone draws 720 lines (`MainActivity`) with less spray and smaller scans, and the screen stretches them. Everything drawn for touch counts the screen as 720 tall too.

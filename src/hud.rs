@@ -25,10 +25,17 @@ enum Fills {
 #[derive(Component)]
 struct Sight;
 
+/// The two bars' corners, which make room for the sticks on a phone (`touch`).
+#[derive(Component)]
+pub enum Corner {
+    Left,
+    Right,
+}
+
 #[derive(Resource, Clone)]
-struct Fonts {
-    bold: Handle<Font>,
-    plain: Handle<Font>,
+pub struct Fonts {
+    pub bold: Handle<Font>,
+    pub plain: Handle<Font>,
 }
 
 pub fn plugin(app: &mut App) {
@@ -65,10 +72,12 @@ fn build(mut commands: Commands, fonts: Res<Fonts>) {
         children![(Says::Clock, text("0:00.0", &fonts.bold, 9.0, white)), (Says::People, text("", &fonts.plain, 2.7, soft))],
     ));
     commands.spawn((
+        Corner::Left,
         Node { position_type: PositionType::Absolute, left: vh(5), bottom: vh(5), flex_direction: FlexDirection::Column, ..default() },
         children![(Says::Dam, text("", &fonts.plain, 2.5, soft)), bar(36.0, Fills::Dam, Color::srgb(0.90, 0.87, 0.80))],
     ));
     commands.spawn((
+        Corner::Right,
         Node { position_type: PositionType::Absolute, right: vh(5), bottom: vh(5), flex_direction: FlexDirection::Column, align_items: AlignItems::End, ..default() },
         children![text("Grout", &fonts.plain, 2.5, soft), bar(36.0, Fills::Tank, Color::srgb(0.96, 0.52, 0.14))],
     ));

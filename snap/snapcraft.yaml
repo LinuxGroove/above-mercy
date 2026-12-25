@@ -12,9 +12,10 @@ description: |
   - Controller first, and fully playable with a keyboard and mouse
   - Works offline
   - Needs a graphics card with Vulkan
-grade: devel
+grade: stable
 confinement: strict
 compression: lzo
+icon: snap/gui/above-mercy.png
 license: AGPL-3.0-or-later AND CC0-1.0 AND OFL-1.1
 source-code: https://github.com/LinuxGroove/above-mercy
 issues: https://github.com/LinuxGroove/above-mercy/issues
@@ -99,13 +100,13 @@ parts:
       rustup toolchain install stable --profile minimal
       rustup default stable
       # CI writes VERSION first, since the build can't see the runner
-      version="$(cat VERSION 2>/dev/null || echo 0.1.0)"
+      version="$(cat VERSION 2>/dev/null || tools/version.sh)"
       craftctl set version="$(echo "$version" | cut -c1-32)"
       cargo build --release --locked
       install -D -m 0755 target/release/above-mercy "$CRAFT_PART_INSTALL/bin/above-mercy"
       install -D -m 0755 snap/local/above-mercy "$CRAFT_PART_INSTALL/bin/launch-above-mercy"
       # the game looks for assets/ beside its program
       mkdir -p "$CRAFT_PART_INSTALL/bin"
-      cp -r assets "$CRAFT_PART_INSTALL/bin/assets"
+      tools/pack-assets.sh "$CRAFT_PART_INSTALL/bin/assets"
       install -D -m 0644 LICENSE "$CRAFT_PART_INSTALL/usr/share/doc/above-mercy/LICENSE"
       install -D -m 0644 assets/fonts/OFL.txt "$CRAFT_PART_INSTALL/usr/share/doc/above-mercy/fonts-OFL.txt"

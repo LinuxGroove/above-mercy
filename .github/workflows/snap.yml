@@ -32,7 +32,7 @@ jobs:
           fetch-depth: 0
       # The snap build can't see the runner's environment, so the version goes in a file.
       - name: Stamp the version
-        run: echo "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)+$(git rev-parse --short HEAD)" | tee VERSION
+        run: tools/version.sh | tee VERSION
       - uses: snapcore/action-build@v1
         id: build
       - uses: actions/upload-artifact@v4

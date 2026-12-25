@@ -161,7 +161,7 @@ pub struct Wall {
 
 impl Wall {
     pub fn new(seed: u64) -> Wall {
-        let im = image::open(crate::load::assets().join("bake/dam_give.png")).expect("dam_give.png").to_luma8();
+        let im = crate::load::picture("bake/dam_give.png").to_luma8();
         let size = (im.width() as usize, im.height() as usize);
         let light = crate::load::bytes("bake/dam_light.rgba");
         let mut w = Wall {

@@ -141,7 +141,7 @@ pub fn plugin(app: &mut App) {
 }
 
 fn picture(name: &str, size: u32) -> Image {
-    let mut im = image::open(load::assets().join(name)).unwrap_or_else(|e| panic!("{name}: {e}")).to_rgba8();
+    let mut im = load::picture(name).to_rgba8();
     if im.width() > size {
         im = image::imageops::resize(&im, size, size, image::imageops::FilterType::Triangle);
     }
@@ -226,7 +226,12 @@ pub struct Sticks {
     pub fire: bool,
 }
 
-fn read(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<ButtonInput<MouseButton>>, moved: Res<AccumulatedMouseMotion>, pads: Query<&Gamepad>, mut sticks: ResMut<Sticks>) {
+/// Reads the keyboard, the mouse and pads.
+pub fn read(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<ButtonInput<MouseButton>>, moved: Res<AccumulatedMouseMotion>, pads: Query<&Gamepad>, mut sticks: ResMut<Sticks>, paused: Option<Res<crate::pause::Paused>>) {
+    if paused.is_some_and(|p| p.0) {
+        *sticks = Sticks::default();
+        return;
+    }
     let dt = time.delta_secs().min(0.05);
     let key = |a: KeyCode| keys.pressed(a) as i32 as f32;
     let mut go = Vec3::new(key(KeyCode::KeyD) - key(KeyCode::KeyA), key(KeyCode::Space) - key(KeyCode::ControlLeft).max(key(KeyCode::KeyC)), key(KeyCode::KeyW) - key(KeyCode::KeyS));
@@ -244,7 +249,7 @@ fn read(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<ButtonInput
     *sticks = Sticks { go, turn, fire };
 }
 
-fn fly(time: Res<Time>, sticks: Res<Sticks>, mut pilot: ResMut<Pilot>, mut wall: ResMut<Wall>) {
+pub fn fly(time: Res<Time>, sticks: Res<Sticks>, mut pilot: ResMut<Pilot>, mut wall: ResMut<Wall>) {
     let dt = time.delta_secs().min(0.05);
     if pilot.posed {
         return;
