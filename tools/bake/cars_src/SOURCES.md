@@ -8,7 +8,7 @@ Each is a GLB, tidied with Blender (no scripts; pictures cut to 1024 px at most 
 | mustang69_baldguy | Ford Mustang Mach 1 | BaldGuyMartin | https://sketchfab.com/3d-models/fd8d342bb5ad45a999c5908fa0311b58 | "A school task i had in the autumn 2019. Model created in Blender, textured in Substance Painter." | nothing |
 | mustang69_aidan | Ford Mustang Mach 1 (free model) | Aidan6604 | https://sketchfab.com/3d-models/f16c3daf03e84b49b4075d51767226dd | "Ford Mustang Mach 1. Feel free to do whatever you want with the model..." | nothing |
 | camaro69_pixeluvw | Camaro 1969 ss for cinematic purpose | pixeluvw | https://sketchfab.com/3d-models/7413caea6ecd4a719a19299c454a2bae | "Modeled in Blender and Textured in Substance painter" | the cobbles (`floor`), the drain (`Egout`) and the bollards (`piquet`) it was posed on |
-| vette_c8_hari | 2019 Chevrolet Corvette C8 Stingray | Hari (Hari31) | https://sketchfab.com/3d-models/790c40ccff6843eab0b7b4bd18421ff8 | "Mid-Poly model with a complete interior but without a fully complete engine [just as like all other models of mine]. It has a 6.2L LT2 Engine." | the speedometer needle (`Speedo Needle`): its material is named `Mat_supergt.209`, unlike every other name in the file, so it may have been borrowed from another model |
+| vette_c8_hyap | Chevrolet Corvette C8 Stingray | source5525 (Hyap) | https://sketchfab.com/3d-models/1f805cf2bf1544248c2cdebe16e6a913 | "3d model car Chevrolet Corvette C8 Stingray" (tags: baked, uvmap, low-poly, blender, gameready) | nothing; it has no interior |
 
 ## What I looked at for signs of a game or a sale
 
@@ -18,4 +18,7 @@ Object, material and picture names, the author's other uploads in the Objaverse 
 - **mustang69_baldguy**: 224 named parts (`Back_Blink_Lights_cylinder_high` and so on), a school project; the author has only this one model.
 - **mustang69_aidan**: parts are `Cube.012`, `Cylinder.004`, a text object: Blender-built by hand; no pictures at all. The author's other uploads are old cars and aircraft marked "free model". Re-uploads of it by other accounts exist and weren't used.
 - **camaro69_pixeluvw**: a single upload by an artist, from 2016; the scene it was in is French (a drain and bollards).
-- **vette_c8_hari**: the most doubtful. Names read as hand-made (`Front Left Wheel_Rim_0`, `Seats_Adjust_the_leather_texture_using_Color_Ramp...`), and the author shows five other cars the same way, but one stray material name (the needle, now removed) came from somewhere else, and I couldn't check Hari's other cars. Treat it as less certain than the others.
+- **vette_c8_hyap**: 53 parts named by what they are (`Front_bump_lattice_low`, `Rear_wondows_body_low` with its typo), four materials (`Body_Group`, `Glass_Group_2k`, `Other_Group_4k`, `Rim_Group`) and ten 1024 pictures: a low-poly model baked from a high one in Blender, as its tags say. Names are the author's own, not a game's. The author has 7 models; I couldn't read their other titles. No interior. Moderate trust.
+
+
+`vette_c8_hari` was here and was dropped: a part named `turnlight_r` and a stray `Mat_supergt.209` material both read like a game mod.
