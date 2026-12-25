@@ -100,38 +100,71 @@ def smear(a, s):
     return sum(p[i : i + len(a)] * v for i, v in enumerate(k / k.sum()))
 
 
-# how far along each picture is, and how far off the middle it looks
-jobs = [(t, 0.0) for _ in range(2) for t in np.linspace(0.04, 0.62, 10)] + [(t, off) for t, off in ((0.7, 0.9), (0.8, 1.0), (0.85, 0.95), (0.9, 1.1), (0.95, 1.0), (1.0, 1.2))]
-X, Y = np.meshgrid(np.linspace(-1, 1, W * 2), np.linspace(-1, 1, H * 2))
-edge = np.clip((1 - np.abs(X) ** 2.6) * 2.6, 0, 1) * np.clip((1 - Y**2) * 2.6, 0, 1)
-layers = []
-for n, (when, off) in enumerate(jobs):
-    q = np.load(files[int(round(when * (len(files) - 1)))])
+# Each picture is a crowd of torn water rather than one piece: small copies of
+# the simulation, from about the same moment, strung down a rope that wanders.
+# How far along they are, how many, how small, and how far they stray.
+jobs = [(t, int(16 + 26 * t), 0.24 - 0.10 * t, 0.07 + 0.15 * t) for _ in range(2) for t in np.linspace(0.1, 0.8, 10)]
+jobs += [(1.0, n, z, 0.27) for n, z in ((5, 0.12), (8, 0.11), (12, 0.10), (16, 0.09), (22, 0.08), (30, 0.07))]
+water = []
+for f in files:
+    q = np.load(f)
     mesh = bpy.data.meshes.new("water")
-    mesh.from_pydata(q["p"], [], q["f"])
+    mesh.from_pydata(q["p"] - np.median(q["p"], 0), [], q["f"])
     mesh.shade_smooth()
     mesh.materials.append(mat)
-    o = bpy.data.objects.new("water", mesh)
-    scene.collection.objects.link(o)
-    a = rng.uniform(0, 2 * np.pi)
-    aim(cam, a, 0)
-    p, side = q["p"], np.array([-np.sin(a), np.cos(a), 0])
-    z = rng.uniform(-0.9, 0.9)
-    near = p[np.abs(p[:, 2] - z) < WIDE]
-    mid = np.median(near @ side) if len(near) else 0
-    at = side * (mid + off * (1 if rng.random() < 0.5 else -1)) + [0, 0, z]
-    cam.location = at + 6 * np.array([np.cos(a), np.sin(a), 0])
-    aim(lamp, a + 0.9, 0.75)
+    water.append(mesh)
+bpy.ops.mesh.primitive_ico_sphere_add(radius=1, subdivisions=2)
+ball = bpy.context.object.data
+bpy.data.objects.remove(bpy.context.object)
+ball.shade_smooth()
+ball.materials.append(mat)
+aim(cam, 0, 0)
+cam.location = (6, 0, 0)
+aim(lamp, 0.9, 0.75)
+X, Y = np.meshgrid(np.linspace(-1, 1, W * 2), np.linspace(-1, 1, H * 2))
+edge = np.clip((1 - np.abs(X) ** 3) * 3, 0, 1) * np.clip((1 - Y**4) * 3, 0, 1)
+layers = []
+for n, (when, many, small, stray) in enumerate(jobs):
+    made = []
+
+    def put(mesh, at, turn, scale):
+        o = bpy.data.objects.new("bit", mesh)
+        o.location, o.rotation_euler, o.scale = at, turn, scale
+        scene.collection.objects.link(o)
+        made.append(o)
+
+    bend, lean = rng.uniform(0, 6.3, 2), rng.normal(0, 0.10)
+    rope = lambda z: lean * z + 0.10 * np.sin(1.9 * z + bend[0]) + 0.05 * np.sin(4.3 * z + bend[1])
+    tall = 1.7
+    while len(made) < many:
+        size = small * np.exp(rng.normal(0, 0.30))
+        z = rng.uniform(-1, 1) * (WIDE - 1.3 * size)
+        y = rope(z) + stray * rng.standard_t(4)
+        # nothing is cut off by the picture's side
+        if abs(y) > WIDE / 2 - 0.9 * size:
+            continue
+        k = int(np.clip(round((when + rng.normal(0, 0.08)) * (len(water) - 1)), 0, len(water) - 1))
+        flip = 1 if rng.random() < 0.5 else -1
+        put(water[k], (rng.normal(0, 0.12), y, z), (rng.normal(0, 0.12), rng.normal(0, 0.12), rng.uniform(0, 6.3)), (size, size, size * tall * flip))
+    # and the drops that flew off it, drawn out by the fall
+    drops = int(60 + 260 * when)
+    while len(made) < many + drops:
+        z = rng.uniform(-1, 1) * WIDE * 0.94
+        y = rope(z) + (stray + 0.10) * 1.2 * rng.standard_t(3)
+        if abs(y) > WIDE * 0.46:
+            continue
+        size = 0.0035 * np.exp(rng.normal(0, 0.55))
+        put(ball, (rng.normal(0, 0.2), y, z), (rng.normal(0, 0.1), rng.normal(0, 0.1), 0), (size, size, size * rng.uniform(1.2, 4.0)))
     pics = []
     for sun, sky in ((0.0, 1.0), (3.0, 0.0)):
         lamp.data.energy, back.inputs["Strength"].default_value = sun, sky
         pics.append(shoot())
     much, sky, sun = pics[0][..., 3], pics[0][..., :3].mean(-1), pics[1][..., :3].mean(-1)
-    b = smear(np.stack([much, sky, np.minimum(sun, 3.0)], -1) * edge[..., None], 5)
+    b = smear(np.stack([much, sky, np.minimum(sun, 3.0)], -1) * edge[..., None], 3)
     b = b.reshape(H, 2, W, 2, 3).mean((1, 3))
     layers.append(b)
-    bpy.data.objects.remove(o)
-    bpy.data.meshes.remove(mesh)
+    for o in made:
+        bpy.data.objects.remove(o)
     print(n, "covers", round(float(much.mean()), 3), "sky", round(float(sky.sum() / much.sum()), 3), "sun", round(float(sun.sum() / much.sum()), 3), flush=True)
 L = np.stack(layers)
 # brightness is kept as it is where there's water, not faded with it, and so
