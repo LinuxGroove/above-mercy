@@ -22,6 +22,8 @@ pub struct Part {
     path: Vec<Vec2>,
     /// How fast the view is turning, in radians a second.
     turning: Vec2,
+    /// Seconds since the dam gave way.
+    over: f32,
 }
 
 /// Frames a second of the take; the game itself steps twice for each.
@@ -45,7 +47,9 @@ pub fn act(film: Option<Res<Film>>, time: Res<Time>, pilot: Res<Pilot>, wall: Re
     }
     let (to, see, fire) = if over {
         // well out of its way, backing off as it goes
-        (Vec3::new(285.0 + 9.0 * t, 235.0 + 3.0 * t, 95.0), Vec3::new(20.0, 120.0, -5.0), false)
+        part.over += time.delta_secs();
+        let s = part.over;
+        (Vec3::new(165.0 + 7.0 * s, 222.0 + 2.2 * s, 45.0), Vec3::new(10.0, 158.0, -2.0), false)
     } else {
         let n = part.path.len();
         let mid = part.path[n / 2];

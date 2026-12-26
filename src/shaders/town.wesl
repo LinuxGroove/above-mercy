@@ -241,11 +241,25 @@ fn room_seen(q: vec3<f32>, d: vec3<f32>, layer: i32, px: f32) -> vec3<f32> {
     return c * c * 6.5;
 }
 
+// how big a dot is where it's being drawn, and `fbm` without the sizes too
+// small to see from there. `fine` is how many times finer than the ground it's
+// asked in, at its finest
+var<private> dot_wide: f32;
+fn fbm_seen(p: vec3<f32>, fine: f32) -> f32 {
+    let w = dot_wide * fine;
+    var o = noise3(p) * 0.5 + noise3(p * 2.1 + 7.0) * 0.27;
+    if w < 0.19 { o += noise3(p * 4.3 + 19.0) * 0.15; } else { o += 0.075; }
+    if w < 0.09 { o += noise3(p * 8.9 + 3.0) * 0.08; } else { o += 0.04; }
+    return o;
+}
+
 @fragment
 fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     // its own place, which is where its pattern and its light come from
     let p = i.p;
     let gone = i.at.w;
+    // nothing shows through what the flood leaves standing
+    if env.broke.x > 110.0 && i.at.y < low(i.at.x) + 4.8 { discard; }
     if i.torn > 0.02 {
         // walls and roofs come apart along ragged lines
         let q = p / 1.7;
@@ -264,6 +278,7 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
     let dx = dpdx(p);
     let dy = dpdy(p);
     let px = max(length(dx), length(dy));
+    dot_wide = px;
     var s: Surface;
     s.p = i.at.xyz;
     s.metal = i.make.y;
@@ -279,8 +294,10 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
     // a traffic light shows one of its three at a time
     if i.make.z > 0.01 && ((base.g > base.r * 1.5 && base.g > base.b * 1.3) || (base.r > base.g * 1.15 && base.g > base.r * 0.3 && base.b < base.g * 0.25)) { glow *= 0.02; c *= 0.10; }
     // rain and soot run down what stands
-    let worn = fbm(p * vec3(0.55, 0.55, 0.55) + dice * 9.0);
-    let runs = fbm(vec3(p.x * 1.3, p.y * 0.11, p.z * 1.3) + 40.0);
+    var worn = 0.5;
+    if kind != 9 { worn = fbm_seen(p * vec3(0.55, 0.55, 0.55) + dice * 9.0, 0.55); }
+    var runs = 0.5;
+    if kind < 5 { runs = fbm_seen(vec3(p.x * 1.3, p.y * 0.11, p.z * 1.3) + 40.0, 1.30); }
     let grime = smoothstep(0.50, 0.80, runs);
     if kind == 1 || kind == 2 {
         let row = p.y / 0.073;
@@ -308,13 +325,30 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
             // old paint: thin where the weather gets at it, gone first off the
             // bricks' own corners, and chalky where it's left
             let at = vec3(along, p.y, p.x + p.z);
-            let kept = smoothstep(0.34, 0.56, fbm(at * vec3(0.31, 0.22, 0.31) + 5.0));
-            let off = 0.42 * fbm(at * 0.9 + 11.0) + 0.58 * fbm(at * vec3(4.3, 3.1, 4.3)) + 0.17 * kept - 0.02 + 0.05 * (runs - 0.5) + 0.05 * h.x;
+            let kept = smoothstep(0.34, 0.56, fbm_seen(at * vec3(0.31, 0.22, 0.31) + 5.0, 0.31));
+            let off = 0.42 * fbm_seen(at * 0.9 + 11.0, 0.90) + 0.58 * fbm_seen(at * vec3(4.3, 3.1, 4.3), 4.30) + 0.17 * kept - 0.02 + 0.05 * (runs - 0.5) + 0.05 * h.x;
             let worn_edge = 0.035 * (1.0 - smoothstep(0.004, 0.014, min(to.x, to.y))) * see;
             let there = smoothstep(0.315, 0.335 + px * 0.5, off - worn_edge);
             let thin = 1.0 - smoothstep(0.33, 0.47, off);
             let coat = mix(base * mix(vec3(1.0), g, 0.35) * (1.0 - 0.22 * joint) * (1.0 + 0.05 * h.y), c, thin * 0.30);
             c = mix(c * 0.85 + base * 0.12, coat, there);
+        }
+        let storey = floor((p.y - 5.3) / 3.6);
+        if abs(ng.x) > 0.6 && storey >= 0.0 && storey < 2.0 {
+            // the sides had windows once, until somebody built next door:
+            // bricked up since, with their sills left in
+            let cell = floor(p.z / 4.6);
+            let had = hash2(vec2(cell + storey * 41.0, floor(p.x * 0.5 + 0.25)));
+            let w = vec2((p.z / 4.6 - cell - 0.5) * 4.6 + had.y * 0.4, p.y - 5.3 - storey * 3.6 - 1.05);
+            if had.x > -0.25 {
+                let d = max(abs(w.x) - 0.52, abs(w.y) - 0.86);
+                let in_ = 1.0 - smoothstep(-0.01, 0.01 + px, d);
+                let fill = mix(vec3(0.27, 0.15, 0.105), vec3(0.33, 0.29, 0.24), step(0.4, had.y)) * (1.0 + 0.25 * h.y);
+                c = mix(c, mix(fill, vec3(0.38, 0.35, 0.31), joint * 0.7), in_ * 0.85);
+                c *= 1.0 - 0.55 * (1.0 - smoothstep(0.015, 0.05 + px, abs(d + 0.02))) * step(-0.8, w.y);
+                let ledge = max(abs(w.x) - 0.66, abs(abs(w.y + 0.03) - 0.96) - 0.07);
+                c = mix(c, vec3(0.37, 0.34, 0.30), (1.0 - smoothstep(-0.01, 0.01 + px, ledge)) * 0.9);
+            }
         }
         c *= 0.72 + 0.56 * worn;
         c = mix(c, vec3(0.055, 0.05, 0.045), grime * 0.5);
@@ -333,7 +367,7 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
         c *= 1.0 + 0.10 * hash2(vec2(b, floor(along / 3.7 + b * 0.37))).x;
         let grain = noise2(vec2(along * 2.2, p.y * 60.0)).x * (1.0 - smoothstep(0.004, 0.02, px));
         c *= 1.0 + 0.10 * grain;
-        let bare = smoothstep(0.60, 0.66, fbm(vec3(along * 1.4, p.y * 6.0, dice * 40.0 + p.x * 0.1)));
+        let bare = smoothstep(0.60, 0.66, fbm_seen(vec3(along * 1.4, p.y * 6.0, dice * 40.0 + p.x * 0.1), 6.00));
         c = mix(c, vec3(0.24, 0.20, 0.16), bare * 0.7);
         c = mix(c, vec3(0.08, 0.07, 0.06), grime * 0.35) * (0.8 + 0.4 * worn);
         c *= 1.0 - 0.75 * lap;
@@ -350,7 +384,7 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
         let low = (1.0 - smoothstep(0.0, 0.10 + px * 5.0, f.y)) * see;
         let gap = (1.0 - smoothstep(0.0, 0.03 + px * 3.0, min(f.x, 1.0 - f.x))) * see;
         c *= 1.0 - 0.7 * max(low, gap);
-        c = mix(c, vec3(0.045, 0.055, 0.02), smoothstep(0.6, 0.75, fbm(p * 0.9 + 60.0)) * 0.5);
+        c = mix(c, vec3(0.045, 0.055, 0.02), smoothstep(0.6, 0.75, fbm_seen(p * 0.9 + 60.0, 0.90)) * 0.5);
         n = normalize(ng + up * 0.12 * see);
         s.hollow = 1.0 - 0.5 * max(low, gap);
     } else if kind == 6 {
@@ -399,13 +433,13 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
                 // a house's front room, in its own shade
                 let back = p - v / max(abs(dot(v, ng)), 0.2) * 1.4;
                 let ba = select(back.x, back.z, abs(ng.x) > 0.6);
-                seen = vec3(0.055, 0.046, 0.036) * (0.3 + 1.4 * fbm(vec3(ba * 0.9, back.y * 0.8, dice * 77.0)));
-                if dice > 0.86 { seen = vec3(1.0, 0.62, 0.32) * 0.8 * (0.5 + 0.7 * fbm(vec3(ba, back.y, dice * 31.0))); }
+                seen = vec3(0.055, 0.046, 0.036) * (0.3 + 1.4 * fbm_seen(vec3(ba * 0.9, back.y * 0.8, dice * 77.0), 0.90));
+                if dice > 0.86 { seen = vec3(1.0, 0.62, 0.32) * 0.8 * (0.5 + 0.7 * fbm_seen(vec3(ba, back.y, dice * 31.0), 1.00)); }
             }
             glow = seen * (1.0 - hung) * 0.86;
         }
         // dust and fingers on the outside, thicker toward the sill
-        let film = 0.007 + 0.020 * smoothstep(0.45, 0.75, fbm(vec3(along * 1.7, p.y * 2.3, dice * 40.0)));
+        let film = 0.007 + 0.020 * smoothstep(0.45, 0.75, fbm_seen(vec3(along * 1.7, p.y * 2.3, dice * 40.0), 2.30));
         c += vec3(0.42, 0.40, 0.36) * film;
         // no two panes sit quite alike, and old glass has a wave in it, so
         // each gives back its own bit of the sky
@@ -421,16 +455,16 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
     } else if kind == 9 {
         let uv = p.xz;
         let y = abs(p.z - YM);
-        let wear = fbm(vec3(uv.x * 0.25, 3.0, uv.y * 0.25));
+        let wear = fbm_seen(vec3(uv.x * 0.25, 3.0, uv.y * 0.25), 0.25);
         let g = scan(uv / 0.8, 5);
-        let big = fbm(vec3(uv * 0.045, 13.0));
+        let big = fbm_seen(vec3(uv * 0.045, 13.0), 0.04);
         let grit = scan(uv.yx / 2.3 + 0.37, 5);
         c = mix(vec3(0.058, 0.057, 0.058), vec3(0.128, 0.123, 0.114), smoothstep(0.3, 0.7, wear * 0.7 + big * 0.3)) * mix(vec3(1.0), g, 0.85) * mix(vec3(1.0), grit, 0.5);
         // polished by tires, with oil dripped down the middle of each lane
         let lane = y - 3.0;
         let tires = exp(-pow((abs(lane) - 0.78) / 0.24, 2.0));
         c *= 1.0 + 0.16 * tires * (0.5 + wear);
-        c *= 1.0 - 0.42 * exp(-pow(lane / 0.30, 2.0)) * smoothstep(0.35, 0.65, fbm(vec3(uv.x * 0.6, 21.0, uv.y * 2.0)));
+        c *= 1.0 - 0.42 * exp(-pow(lane / 0.30, 2.0)) * smoothstep(0.35, 0.65, fbm_seen(vec3(uv.x * 0.6, 21.0, uv.y * 2.0), 2.00));
         // dug up and filled in again here and there
         let lot = floor(uv.x / 23.0);
         let h0 = hash2(vec2(lot, 5.0));
@@ -441,37 +475,46 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
         c *= mix(1.0, 0.68, has * (1.0 - smoothstep(-0.01, 0.01 + px, in_)));
         c *= mix(1.0, 0.40, has * (1.0 - smoothstep(0.02, 0.045 + px, abs(in_))));
         // cracks only where it's tired, fine ones off big ones
-        let bend = vec2(fbm(vec3(uv * 1.5, 1.0)), fbm(vec3(uv * 1.5, 9.0))) * 0.9 + 0.12 * vec2(fbm(vec3(uv * 7.0, 1.0)), fbm(vec3(uv * 7.0, 9.0)));
-        let tired = smoothstep(0.42, 0.62, fbm(vec3(uv * 0.11, 17.0)));
-        let cr = cracks((uv + bend) * 0.28);
-        let cr2 = cracks((uv + bend * 0.7) * 1.35);
-        c *= mix(1.0, 0.45, (1.0 - smoothstep(0.002, 0.007 + px * 0.35, cr)) * mix(0.35, 1.0, tired) * saturate(0.006 / px));
-        c *= mix(1.0, 0.55, (1.0 - smoothstep(0.006, 0.030 + px, cr2)) * smoothstep(0.55, 0.95, tired) * saturate(0.012 / px));
+        var cr = 1.0;
+        if px < 0.09 {
+            var bend = vec2(fbm_seen(vec3(uv * 1.5, 1.0), 1.5), fbm_seen(vec3(uv * 1.5, 9.0), 1.5)) * 0.9 + 0.06;
+            if px < 0.03 { bend += 0.12 * (vec2(noise3(vec3(uv * 9.0, 1.0)), noise3(vec3(uv * 9.0, 9.0))) - 0.5); }
+            let tired = smoothstep(0.42, 0.62, fbm_seen(vec3(uv * 0.11, 17.0), 0.11));
+            let there = 1.0 - smoothstep(0.05, 0.09, px);
+            cr = cracks((uv + bend) * 0.28);
+            c *= mix(1.0, 0.45, there * (1.0 - smoothstep(0.002, 0.007 + px * 0.35, cr)) * mix(0.35, 1.0, tired) * saturate(0.006 / px));
+            if tired > 0.55 {
+                let cr2 = cracks((uv + bend * 0.7) * 1.35);
+                c *= mix(1.0, 0.55, there * (1.0 - smoothstep(0.006, 0.030 + px, cr2)) * smoothstep(0.55, 0.95, tired) * saturate(0.012 / px));
+            }
+        }
         let e = max(px * 0.6, 0.006);
         let line = smoothstep(0.08 - e, 0.08 + e, y) * (1.0 - smoothstep(0.20 - e, 0.20 + e, y));
         // paint sits on the stones and is worn out of the gaps between them
-        let left = 0.30 + 0.9 * (g.x - 0.35) + 0.9 * (fbm(vec3(uv * 1.1, 5.0)) - 0.5) - 0.5 * smoothstep(0.02, 0.0, cr);
+        let left = 0.30 + 0.9 * (g.x - 0.35) + 0.9 * (fbm_seen(vec3(uv * 1.1, 5.0), 1.10) - 0.5) - 0.5 * smoothstep(0.02, 0.0, cr);
         let paint = line * mix(0.62, smoothstep(0.05, 0.30, left), 1.0 - smoothstep(0.02, 0.08, px));
         c = mix(c, vec3(0.52, 0.34, 0.05) * (0.75 + 0.4 * g.x), paint * 0.80);
         // still wet from the night: damp first, then a film, then water
         // standing in the low places with the stones coming through its edge
-        let low_ = fbm(vec3(uv.x * 0.16, 7.0, uv.y * 0.22)) + 0.075 * (fbm(vec3(uv * 0.75, 13.0)) - 0.5) + 0.050 * (fbm(vec3(uv * 2.1, 3.0)) - 0.5) + 0.07 * smoothstep(2.4, 6.0, y) - 0.030 * smoothstep(2.0, 0.3, y) - 0.012 * tires;
-        let damp = smoothstep(0.46, 0.565, low_ + 0.05 * (fbm(vec3(uv * 5.0, 3.0)) - 0.5));
+        let low_ = fbm_seen(vec3(uv.x * 0.16, 7.0, uv.y * 0.22), 0.22) + 0.060 * (noise3(vec3(uv * 0.8, 13.0)) - 0.5) + 0.045 * (noise3(vec3(uv * 2.3, 3.0)) - 0.5) + 0.020 * (noise3(vec3(uv * 6.1, 9.0)) - 0.5) + 0.07 * smoothstep(2.4, 6.0, y) - 0.030 * smoothstep(2.0, 0.3, y) - 0.012 * tires;
+        let damp = smoothstep(0.46, 0.565, low_ + 0.05 * (fbm_seen(vec3(uv * 5.0, 3.0), 5.00) - 0.5));
         // water stands level, so where it's shallow only the stones show
         let wet = smoothstep(-0.004, 0.016, low_ - 0.596 - 0.034 * (g.x - 0.45));
         c *= mix(1.0, 0.42, damp);
         let l = lean(uv / 0.8, 5);
         n = normalize(ng + vec3(l.x, 0.0, -l.y) * 0.45 * (1.0 - 0.6 * damp) * (1.0 - wet * 0.985));
         // feet and wheels, and the ground itself, keep it trembling
-        let tr = noise2(uv * 5.5 + env.sun.w * vec2(0.9, 1.3)).yz + noise2(uv.yx * 9.0 - env.sun.w * 1.7).yz * 0.7;
-        n = normalize(n + vec3(tr.x, 0.0, tr.y) * 0.012 * wet * (1.0 - smoothstep(0.03, 0.12, px)) * step(20.0, env.broke.x));
+        if wet > 0.01 && px < 0.12 && env.broke.x > 20.0 {
+            let tr = noise2(uv * 5.5 + env.sun.w * vec2(0.9, 1.3)).yz + noise2(uv.yx * 9.0 - env.sun.w * 1.7).yz * 0.7;
+            n = normalize(n + vec3(tr.x, 0.0, tr.y) * 0.012 * wet * (1.0 - smoothstep(0.03, 0.12, px)));
+        }
         s.rough = mix(mix(0.78, 0.40, damp), 0.055, wet);
     } else if kind == 10 {
         let uv = p.xz;
         let a = scan(uv / 5.0, 3);
         let b = scan(uv / 17.0, 4);
-        let tall = fbm(vec3(uv * 0.5, 2.0));
-        let blade = fbm(vec3(uv * 9.0, 2.0));
+        let tall = fbm_seen(vec3(uv * 0.5, 2.0), 0.50);
+        let blade = fbm_seen(vec3(uv * 9.0, 2.0), 9.00);
         c = mix(vec3(0.045, 0.060, 0.016), vec3(0.150, 0.135, 0.055), smoothstep(0.35, 0.65, tall)) * mix(0.5, 1.5, blade);
         c = mix(c, vec3(0.19, 0.145, 0.095) * a, smoothstep(0.56, 0.70, tall + 0.2 * (0.5 - blade)));
         c *= mix(vec3(1.0), b, 0.5);
@@ -491,29 +534,29 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
         let flat_ = step(0.8, ng.y);
         c *= mix(1.0, 0.86 + 0.22 * batch.x, flat_);
         // dirt lies in the joints and spreads out of them
-        let grub = fbm(vec3(uv * 2.6, 51.0));
+        let grub = fbm_seen(vec3(uv * 2.6, 51.0), 2.60);
         c *= 1.0 - flat_ * (0.62 * (1.0 - smoothstep(0.005, 0.009 + e, edge)) * saturate(0.012 / e) + 0.22 * exp(-edge / 0.05) * smoothstep(0.35, 0.65, grub));
         // a few squares have cracked right across
-        let cr = cracks((uv + 0.25 * vec2(grub, fbm(vec3(uv * 2.6, 61.0)))) * 0.42);
+        let cr = cracks((uv + 0.25 * vec2(grub, fbm_seen(vec3(uv * 2.6, 61.0), 2.60))) * 0.42);
         c *= 1.0 - flat_ * step(batch.y, 0.05) * 0.55 * (1.0 - smoothstep(0.002, 0.006 + px * 0.4, cr)) * saturate(0.008 / px);
         // old gum, drips, and what gets trodden in along the shop fronts
         let bit = uv * 2.3;
         let h = hash2(floor(bit));
         let spot = length(fract(bit) - 0.25 - 0.5 * h);
         c *= 1.0 - flat_ * 0.50 * step(0.66, fract(h.x * 91.7)) * (1.0 - smoothstep(0.035 + 0.045 * h.y, 0.055 + 0.055 * h.y + e, spot));
-        c *= 1.0 - flat_ * 0.38 * smoothstep(0.52, 0.72, fbm(vec3(uv * 0.9, 71.0)));
+        c *= 1.0 - flat_ * 0.38 * smoothstep(0.52, 0.72, fbm_seen(vec3(uv * 0.9, 71.0), 0.90));
         let wall = 10.7 - abs(p.z - YM);
         c *= 1.0 - flat_ * 0.45 * smoothstep(0.55, 0.0, wall + 0.5 * (grub - 0.5));
         // the curb is scuffed black by tires and wet along its foot
-        c *= 1.0 - (1.0 - flat_) * 0.55 * smoothstep(0.45, 0.65, fbm(vec3(p.x * 0.8, p.y * 9.0, 5.0)));
+        c *= 1.0 - (1.0 - flat_) * 0.55 * smoothstep(0.45, 0.65, fbm_seen(vec3(p.x * 0.8, p.y * 9.0, 5.0), 9.00));
         let l = lean(uv / 1.9, 5);
         n = normalize(ng + vec3(l.x, 0.0, -l.y) * 0.3 * flat_);
-        let damp = smoothstep(0.52, 0.62, fbm(vec3(uv * 0.5, 31.0)) + 0.08 * (grub - 0.5));
+        let damp = smoothstep(0.52, 0.62, fbm_seen(vec3(uv * 0.5, 31.0), 0.50) + 0.08 * (grub - 0.5));
         c *= mix(1.0, 0.55, damp);
         s.rough = mix(0.85, 0.35, damp);
     } else if s.rough > 0.25 && s.rough < 0.4 && s.metal < 0.5 {
         // car paint, with road dust low down
-        let d = fbm(p * 1.4 + dice * 30.0);
+        let d = fbm_seen(p * 1.4 + dice * 30.0, 1.40);
         c = mix(c, vec3(0.20, 0.16, 0.11), smoothstep(0.45, 0.8, d) * 0.35);
     } else if s.rough < 0.25 && max(c.r, c.b) < 0.03 {
         // tyres
@@ -534,12 +577,12 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
         let seam = (0.5 - abs(fract(strip) - 0.5)) * 1.02;
         c *= 1.0 - 0.45 * (1.0 - smoothstep(0.02, 0.05 + px, seam)) * saturate(0.05 / px);
         // dirt left where rain stood, with a pale line round it
-        let stood = fbm(vec3(p.x * 0.22, 5.0, p.z * 0.22));
+        let stood = fbm_seen(vec3(p.x * 0.22, 5.0, p.z * 0.22), 0.22);
         c = mix(c, vec3(0.115, 0.102, 0.085), 0.55 * smoothstep(0.50, 0.585, stood));
         c *= 1.0 + 0.5 * smoothstep(0.012, 0.0, abs(stood - 0.50));
         let l = lean(u1, 3);
         n = normalize(ng + vec3(l.x, 0.0, -l.y) * 0.6 * (1.0 - far_));
-        s.rough = mix(0.9, 0.15, smoothstep(0.58, 0.64, fbm(p * vec3(0.22, 0.0, 0.22) + 5.0)));
+        s.rough = mix(0.9, 0.15, smoothstep(0.58, 0.64, stood));
     } else if i.make.z < 0.01 {
         c *= 0.82 + 0.36 * worn;
     }
@@ -550,6 +593,7 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
         if z > 1.6 + rag || p.y < 2.55 + 0.6 * noise2(vec2(z * 0.8, 1.0)).x + 0.35 * noise2(vec2(z * 3.1, 7.0)).x { discard; }
         c = mix(c, vec3(0.13, 0.095, 0.06), 0.45 + 0.35 * noise2(vec2(z * 0.7, p.y)).x);
     }
+    let within = dot(ng, v) < 0.0;
     if i.bite.w > 0.0 {
         // broken off along its courses, raw where it broke
         let q = p - i.bite.xyz;
@@ -561,14 +605,23 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
         c = mix(c, vec3(0.26, 0.15, 0.10) * (0.7 + 0.6 * noise3(p * 5.0)), (1.0 - smoothstep(0.10, 0.55, off)) * 0.8);
         c *= mix(0.55, 1.0, smoothstep(0.0, 2.2, off));
         // no light but what comes in through the hole
-        if dot(ng, v) < 0.0 { c = vec3(0.10, 0.085, 0.07) * (0.5 + noise3(p * 0.7)); }
+        if dot(ng, v) < 0.0 {
+            // plaster gone gray with silt, the laths where it's off, and the
+            // ends of the floors that were there
+            let off_ = smoothstep(0.42, 0.52, fbm_seen(p * 0.8 + 3.0, 0.8));
+            let lath = 0.75 + 0.35 * step(0.45, fract(p.y / 0.09)) * (1.0 - smoothstep(0.03, 0.08, px));
+            c = mix(vec3(0.30, 0.27, 0.225), vec3(0.17, 0.115, 0.075) * lath, off_) * (0.7 + 0.5 * noise3(p * 0.7));
+            let floors = abs(fract((p.y - 4.5) / 3.6 + 0.5) - 0.5) * 3.6;
+            c *= mix(0.30, 1.0, smoothstep(0.14, 0.22 + px, floors));
+        }
     }
     if env.broke.x > 60.0 && p.y > 0.5 && p.y < 16.5 && ng.y > 0.6 {
         // the flood went over the roofs too, and left its silt lying in the low
         // places, cracked where it's dried and shining where it hasn't
-        let lies = smoothstep(0.38, 0.62, fbm(vec3(p.x * 0.22, 5.0, p.z * 0.22)) + 0.10 * (fbm(vec3(p.x * 1.6, 2.0, p.z * 1.6)) - 0.5));
-        c = mix(c, vec3(0.165, 0.125, 0.082) * (0.8 + 0.4 * fbm(vec3(p.xz * 2.4, 3.0).xzy)), lies * 0.75);
-        let pool = smoothstep(0.60, 0.66, fbm(vec3(p.x * 0.22, 5.0, p.z * 0.22)));
+        let deep = fbm_seen(vec3(p.x * 0.22, 5.0, p.z * 0.22), 0.22);
+        let lies = smoothstep(0.38, 0.62, deep + 0.08 * (noise3(vec3(p.x * 2.1, 2.0, p.z * 2.1)) - 0.5));
+        c = mix(c, vec3(0.165, 0.125, 0.082) * (0.8 + 0.4 * noise3(vec3(p.x * 3.1, 3.0, p.z * 3.1))), lies * 0.75);
+        let pool = smoothstep(0.60, 0.66, deep);
         c *= mix(1.0, 0.5, pool);
         s.rough = mix(s.rough, 0.12, pool);
     }
@@ -577,15 +630,15 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
         // each time it stopped on its way down
         let now = low(p.x) + 19.5 * fallen(env.broke.x);
         let high_ = p.y - now;
-        let ragged = fbm(vec3(p.x * 0.35, 3.0, p.z * 0.35)) * 1.6;
+        let ragged = fbm_seen(vec3(p.x * 0.35, 3.0, p.z * 0.35), 0.35) * 1.6;
         let marks = smoothstep(0.32, 0.5, abs(fract((p.y + ragged * 0.35) * 0.62) - 0.5));
-        let mud = saturate(0.55 + 0.40 * runs + 0.18 * marks) * (1.0 - 0.55 * smoothstep(1.0, 9.0, high_));
+        let mud = saturate(0.30 + 0.62 * runs + 0.18 * marks) * (1.0 - 0.60 * smoothstep(1.0, 9.0, high_));
         c = mix(c, vec3(0.150, 0.112, 0.074), mud);
         let wet = 1.0 - smoothstep(0.35, 0.9, high_ - ragged * 0.5);
         c *= mix(1.0, 0.42, wet);
         s.rough = mix(max(s.rough, 0.35), 0.18, wet);
     }
-    if dot(ng, v) < 0.0 && kind == 0 {
+    if within && (kind == 0 || i.bite.w > 0.0) {
         // cloth and signs are seen from both sides
         ng = -ng;
         n = -n;
@@ -603,7 +656,14 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
         s.ambient *= k;
         s.ao *= k;
     }
+    if i.bite.w > 0.0 && within {
+        // open to the sky now, with the sun thrown about between its walls
+        s.sun = 0.0;
+        s.ambient = vec3(16.0, 13.4, 10.8) * mix(0.35, 1.0, smoothstep(5.0, 15.0, p.y + 5.0 * (noise3(p * 0.21) - 0.5)));
+        s.ao = 0.7;
+    }
     s.bent = normalize(i.bent + vec3(1e-4));
+    if i.bite.w > 0.0 && within { s.bent = normalize(ng + vec3(0.0, 0.8, 0.0)); }
     var o = shade(env, sky, sky_sampler, s, eye);
     if s.rough < 0.3 && (kind == 9 || kind == 6 || kind == 7 || kind == 8 || kind == 0) {
         // smooth things give back what's across the street, not only the sky

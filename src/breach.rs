@@ -278,13 +278,13 @@ impl Shape {
         let base = self.at.len() as u32;
         let n = round.len() as u32;
         // rings: in the middle of the front, out over its edge, back, and in again
-        let rings = [(0.0, 0.0), (0.5, 0.0), (1.0, 0.0), (1.0, 0.33), (1.0, 0.67), (1.0, 1.0), (0.5, 1.0), (0.0, 1.0)];
+        let rings = [(0.0, 0.0), (0.5, 0.0), (0.92, 0.0), (1.0, 0.0), (1.0, 0.25), (1.0, 0.5), (1.0, 0.75), (1.0, 1.0), (0.75, 1.0), (0.4, 1.0), (0.0, 1.0)];
         for (r, d) in rings {
             for p in round {
                 let q = c + (*p - c) * r;
                 self.at.push([q.x, q.y, deep.0 + (deep.1 - deep.0) * d]);
                 self.middle.push(mid);
-                self.more.push([seed, size, if d == 0.0 && deep.0 == 0.0 { 1.0 } else { 0.0 }, 0.0]);
+                self.more.push([seed, size, if d == 0.0 && deep.0 == 0.0 { 1.0 } else { 0.0 }, r]);
             }
         }
         for k in 0..rings.len() as u32 - 1 {
@@ -324,7 +324,7 @@ fn blocks() -> Mesh {
             p.y = p.y.min(209.5);
         }
         // each side in two or three, so it can break up unevenly
-        let fine: Vec<Vec2> = (0..round.len()).flat_map(|i| { let (a, b) = (round[i], round[(i + 1) % round.len()]); let k = ((a.distance(b) / 1.4).ceil() as usize).max(1); (0..k).map(move |j| a + (b - a) * j as f32 / k as f32) }).collect();
+        let fine: Vec<Vec2> = (0..round.len()).flat_map(|i| { let (a, b) = (round[i], round[(i + 1) % round.len()]); let k = ((a.distance(b) / 1.1).ceil() as usize).max(1); (0..k).map(move |j| a + (b - a) * j as f32 / k as f32) }).collect();
         let th = thick(c.at.y);
         let size = ((0..round.len()).map(|i| round[i].perp_dot(round[(i + 1) % round.len()])).sum::<f32>().abs() * 0.5).sqrt();
         for (k, d) in [(0.0, 5.5), (5.5, 13.0), (13.0, 23.0f32)].into_iter().enumerate() {

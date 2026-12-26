@@ -231,12 +231,14 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
                 // comes apart into mist on the way down
                 if loose { wide *= 0.55; much *= 0.7; }
                 let k = smoothstep(0.9, 3.8, a + 0.8 * (rnd(&d) - 0.5));
-                if rnd(&d) < k * 0.62 {
+                let turn = rnd(&d);
+                if turn < k * 0.17 {
                     wide = (1.1 + 1.25 * a) * (0.6 + 0.8 * rnd(&d));
-                    much = 0.20 * mix(0.35, 1.0, bulk) * (1.0 - smoothstep(4.6, 6.2, a));
+                    much = 0.50 * mix(0.35, 1.0, bulk) * (1.0 - smoothstep(4.6, 6.2, a));
                     layer = -1.0;
                 } else {
-                    much *= 1.0 - 0.45 * k;
+                    // (fewer of them, each standing for more)
+                    much *= (1.0 - 0.35 * k) * step(turn, 1.0 - 0.35 * k);
                 }
             }
         }
@@ -274,6 +276,8 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
     let px = dist * air.frame.w;
     let half = max(wide, px);
     much *= min(1.0, wide / half);
+    // too faint to see is not worth drawing
+    if much < 0.004 { o.clip = vec4(0.0, 0.0, -1.0, 1.0); return o; }
     let long = ln * 0.5 + half * select(select(select(2.4, 1.3, loose), 1.0, hangs), 1.0, l.more.w > 3.5);
     let c = p + side * corner.x * half + along * corner.y * long;
     o.clip = air.to_clip * vec4(c, 1.0);

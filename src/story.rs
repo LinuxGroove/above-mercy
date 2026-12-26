@@ -66,7 +66,7 @@ impl Scene {
             Scene::Morning => Shot { eye: [v(1207.0, 95.3, -4.15), v(1201.0, 95.9, -4.0)], to: [v(1190.0, 91.4, -4.7), v(1183.0, 91.9, -4.5)], lens: 30.0, long: 6.0 },
             Scene::Opening => Shot { eye: [v(1290.0, 128.0, 34.0), v(1258.0, 120.0, 30.0)], to: [v(900.0, 66.0, 34.0), v(880.0, 60.0, 38.0)], lens: 28.0, long: 8.0 },
             Scene::Street => Shot { eye: [v(1165.0, 97.5, 3.4), v(1156.0, 97.2, 3.9)], to: [v(1000.0, 95.5, -6.0), v(1000.0, 95.5, 2.0)], lens: 27.0, long: 7.6 },
-// from far down the street through a long lens, which stacks the
+            // from far down the street through a long lens, which stacks the
             // crowd, the wrecks and the water up behind one another
             Scene::Run => Shot { eye: [v(1236.0, 96.0, -0.9), v(1246.0, 96.0, -0.3)], to: [v(1150.0, 96.0, -0.9), v(1150.0, 96.0, 1.0)], lens: 68.0, long: 7.0 },
             Scene::Shops => Shot { eye: [v(1262.0, 99.0, 15.0), v(1290.0, 104.0, 40.0)], to: [v(1206.0, 95.0, -5.0), v(1200.0, 94.0, 0.0)], lens: 25.0, long: 5.6 },

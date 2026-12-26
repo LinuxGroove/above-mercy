@@ -21,7 +21,8 @@ struct In {
     @location(0) position: vec3<f32>,
     // the middle of its block, and when that lets go (never for the section)
     @location(1) middle: vec4<f32>,
-    // its own number, how rough it breaks, whether this was the wall's face
+    // its own number, how rough it breaks, whether this was the wall's face, and
+    // how far out from its middle
     @location(2) more: vec4<f32>,
 };
 struct Out {
@@ -65,13 +66,17 @@ fn vertex(v: In) -> Out {
         let torn = smoothstep(0.0, 0.7, a);
         let size = v.more.y;
         off *= 1.0 - torn * (0.12 + 0.68 * sqrt(rnd(&s)));
-        off += (rough(v.position / (size * 0.42) + v.more.x) + rough(v.position / (size * 0.16) + v.more.x) * 0.4) * size * 0.42 * torn;
+        // (what was the wall's face stays flat, only its edges go: pushed in and
+        // out all over, it looks like crumpled paper)
+        let phi = v.middle.x * env.broke.y / 215.0;
+        let out_ = vec3(cos(phi), 0.0, sin(phi));
+        var bent = (rough(v.position / (size * 0.42) + v.more.x) + rough(v.position / (size * 0.16) + v.more.x) * 0.4) * size * 0.42 * torn;
+        bent = mix(bent, (bent - out_ * dot(bent, out_)) * step(0.95, v.more.w), v.more.z);
+        off += bent;
         // turning slowly: these are the size of houses
         let axis = normalize(vec3(rnd(&s) - 0.5, rnd(&s) - 0.5, rnd(&s) - 0.5) + 1e-3);
         let turn = a * a / (a + 0.8) * (0.25 + 1.5 * rnd(&s) * rnd(&s)) * 2.2 / max(size * 0.22, 0.8);
         off = off * cos(turn) + cross(axis, off) * sin(turn) + axis * dot(axis, off) * (1.0 - cos(turn));
-        let phi = v.middle.x * env.broke.y / 215.0;
-        let out_ = vec3(cos(phi), 0.0, sin(phi));
         let side = vec3(-out_.z, 0.0, out_.x);
         let go = out_ * (9.0 + 24.0 * rnd(&s) * (0.4 + 0.6 * rnd(&s))) + side * (rnd(&s) - 0.5) * 9.0 + vec3(0.0, (rnd(&s) - 0.35) * 11.0, 0.0);
         // the water gets hold of it over the first half second
@@ -114,6 +119,28 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     let t = normalize(cross(ng, vec3(0.13, 0.97, 0.21)));
     let g = (a.xy * 2.0 - 1.0) * 0.5 + (b.xy * 2.0 - 1.0) * 0.7 * (1.0 - old);
     s.n = normalize(ng + t * g.x + cross(t, ng) * g.y);
+    // it breaks round its stones and never in clean planes: lumps and hollows
+    // from a metre or two down, as far as they can be seen
+    let wide = max(length(dpdx(p)), length(dpdy(p)));
+    var high = 0.0;
+    var size = 1.9;
+    var a_ = 0.62;
+    for (var k = 0; k < 4; k++) {
+        if wide > size * 0.45 { break; }
+        high += (abs(noise3(i.q / size + f32(k) * 17.0) * 2.0 - 1.0) - 0.3) * a_ * (1.0 - smoothstep(0.2, 0.45, wide / size));
+        size *= 0.46;
+        a_ *= 0.52;
+    }
+    let hollow_ = saturate(0.72 + high * 1.1);
+    high *= 1.0 - 0.93 * old;
+    let dx = dpdx(p);
+    let dy = dpdy(p);
+    let r1 = cross(dy, s.n);
+    let r2 = cross(s.n, dx);
+    let det = dot(dx, r1);
+    let slope = sign(det) * (dpdx(high) * r1 + dpdy(high) * r2);
+    s.n = normalize(abs(det) * s.n - slope * 0.9);
+    if dot(s.n, eye - p) < 0.0 { s.n = normalize(s.n + ng); }
     s.albedo = c;
     s.rough = mix(0.8, 0.4, wet);
     s.metal = 0.0;
@@ -126,6 +153,8 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     s.ao = 0.75;
     s.bent = normalize(ng + vec3(0.0, 0.5, 0.0));
     s.hollow = mix(0.62, 1.0, b.z) * mix(0.75, 1.0, n2);
+    s.hollow *= mix(hollow_, 1.0, old);
+    s.albedo *= mix(0.55 + 0.6 * hollow_, 1.0, old);
     if i.fell <= 0.0 { s.hollow *= 0.7; }
     return vec4(shade(env, sky, sky_sampler, s, eye), saturate(i.fell) * 0.8);
 }

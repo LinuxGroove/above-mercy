@@ -343,7 +343,11 @@ pub fn fly(time: Res<Time>, sticks: Res<Sticks>, solid: Res<Solid>, breach: Res<
     pilot.arm += (room - pilot.arm) * (1.0 - (-quick * dt).exp());
     let force = if dt > 0.0 { step / dt } else { Vec3::ZERO };
     let feel = pilot.vel * 0.020 + force * 0.010;
-    let lean = Vec2::new(feel.dot(flat), feel.dot(right)).clamp_length_max(0.85);
+    let mut lean = Vec2::new(feel.dot(flat), feel.dot(right)).clamp_length_max(0.85);
+    // looking down, the pilot tips over to look too: less to the side, which
+    // from up there is lying flat on the back
+    let down = (-pilot.look.y - 0.25).clamp(0.0, 0.8);
+    lean = Vec2::new((lean.x + down * 0.75).min(1.0), lean.y * (1.0 - 0.6 * down).min(1.0)).clamp(Vec2::new(-0.85, -0.6), Vec2::new(1.0, 0.6));
     pilot.lean = pilot.lean.lerp(lean, 1.0 - (-5.0 * dt).exp());
     pilot.legs = pilot.legs.lerp(-lean * 0.7, 1.0 - (-2.6 * dt).exp());
     let thrust = (0.62 + force.length() * 0.012 + pilot.vel.y.max(0.0) * 0.02).min(1.25);

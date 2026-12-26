@@ -10,6 +10,7 @@ from S import *
 import bmesh
 
 import town_scene as T
+from awnings import close_ends
 from tri import cut
 
 # what the shaders do with a surface (town.wesl has the same numbers)
@@ -251,6 +252,7 @@ for o in bpy.data.objects:
     v, nr, C = [np.concatenate(q) for q in zip(*parts)]
     out.append((base, piece.get(o.name_full, 0), v.astype(np.float32), nr.astype(np.float32), C))
     e.to_mesh_clear()
+close_ends(out)
 pickle.dump((out, kinds, trees, cars), open(sys.argv[1], "wb"), 4)
 from collections import Counter
 

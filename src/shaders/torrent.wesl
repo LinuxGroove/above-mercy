@@ -404,5 +404,13 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     var c = shade(env, sky, sky_sampler, s, eye);
     // foam is lit through as well as on
     c += s.albedo / PI * env.sun_color.rgb * s.sun * white * 0.10 * trough;
+    if !floor_ {
+        // where it leaves the lake it's the lake still, as lake.wesl has it, and
+        // not a bright rim of flat water with the sky in it
+        let lip = 1.0 - smoothstep(0.02, 0.50, env.broke.x - i.q.y);
+        let lines = noise2(vec2(q.x / 3.4, t * 0.27)).x + 0.7 * noise2(vec2(q.x / 1.2, t * 0.53)).x;
+        let lake = vec3(0.040, 0.078, 0.066) * (1.0 + 0.6 * lines) * (s.ambient * 0.70 + env.sun_color.rgb * s.sun * 0.30);
+        c = mix(c, lake, lip);
+    }
     return vec4(c, 0.85);
 }
