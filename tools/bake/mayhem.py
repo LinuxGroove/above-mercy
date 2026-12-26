@@ -370,8 +370,8 @@ def flung(cars, given):
 # those who got up on the tall roofs, and stand looking up the valley at what's
 # left: who, doing what, where, and how far they're turned from straight at it
 WATCH = [
-    ("mei", "cries", 1246.9, -110.4, 25), ("dom", "waits", 1246.4, -111.05, -20), ("nora", "shaken", 1242.9, -108.2, 5), ("ana", "stares", 1243.0, -109.2, -4),
-    ("walt", "waits", 1242.7, -111.6, 6), ("ruth", "waits", 1243.0, -112.35, 16), ("ray", "stares", 1242.6, -114.2, 8), ("tess", "waits", 1244.8, -116.0, 20),
+    ("mei", "cries", 1246.9, -110.4, 25), ("dom", "waits", 1246.4, -111.05, -20), ("nora", "shaken", 1243.1, -108.3, 48), ("ana", "stares", 1243.25, -108.95, -40),
+    ("walt", "waits", 1242.7, -111.6, 6), ("ruth", "waits", 1243.15, -112.3, -38), ("ray", "stares", 1245.3, -113.7, -12), ("tess", "waits", 1244.8, -116.0, 20),
     ("amos", "waits", 1242.9, -107.2, -14), ("hal", "waits", 1243.4, -118.4, 12), ("gus", "stares", 1242.8, -119.8, 2),
     ("tess", "waits", 1219.6, -107.2, -10), ("hal", "waits", 1219.8, -108.3, 5), ("amos", "stares", 1220.2, -111.4, 0), ("nora", "waits", 1222.6, -109.0, 170), ("dom", "stares", 1223.4, -107.4, 150),
     ("walt", "stares", 1186.4, -107.4, 160), ("ana", "stares", 1187.6, -108.6, 150), ("gus", "waits", 1192.4, -107.4, 170), ("ray", "waits", 1176.6, -108.8, 20),

@@ -163,11 +163,16 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
         let wall = wash.z;
         let wake = wash.w;
         let u = p.xz - vec2(t * 2.6, 0.0);
-        let lace = 1.0 - abs(noise2(u / vec2(3.6, 1.5) + wander * 0.3).x) * 2.2;
-        let lace2 = 1.0 - abs(noise2(u / vec2(1.25, 0.62) + 5.0).x) * 2.2;
-        let froth = mix(0.62, 0.55 * lace + 0.45 * lace2, fine);
+        // a net of bubbles that closes up into froth: it's the smallest holes in
+        // it that make it foam and not lines drawn on the water
+        let pull = noise2(u / vec2(1.9, 1.1)).yz * 0.55;
+        let lace = 1.0 - abs(noise2((u + pull) / vec2(3.6, 1.5) + wander * 0.3).x) * 2.2;
+        let lace2 = 1.0 - abs(noise2((u + pull) / vec2(1.05, 0.55) + 5.0).x) * 2.2;
+        let lace3 = 1.0 - abs(noise2((u + pull * 0.5) / vec2(0.36, 0.23) + 11.0).x) * 2.2;
+        let finer = 1.0 - smoothstep(0.05, 0.20, size);
+        let froth = mix(0.62, 0.40 * lace + 0.33 * lace2 + 0.27 * mix(0.5, lace3, finer), fine);
         let hit = max(wake, wall) * (0.72 + 0.6 * noise2(p.xz / vec2(7.0, 4.0) - vec2(t * 0.3, 0.0)).x);
-        scum = smoothstep(0.98 - 0.52 * hit, 1.36 - 0.52 * hit, froth) * smoothstep(0.05, 0.6, hit) * 0.80;
+        scum = smoothstep(0.88 - 0.52 * hit, 1.30 - 0.52 * hit, froth) * smoothstep(0.05, 0.6, hit) * 0.74;
         // and a little of it goes by out in the open, in strings the current draws
         let string = noise2(vec2(u.x / 46.0, u.y / 2.3 + noise2(u / 37.0).x * 3.0)).x + 0.5 * noise2(u / vec2(14.0, 1.1)).x;
         scum = max(scum, 0.30 * smoothstep(0.42, 0.80, string) * smoothstep(0.35, 0.85, froth) * smoothstep(0.0, 0.4, noise2(p.xz / 83.0).x + 0.1));

@@ -585,6 +585,12 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
         s.rough = mix(0.9, 0.15, smoothstep(0.58, 0.64, stood));
     } else if i.make.z < 0.01 {
         c *= 0.82 + 0.36 * worn;
+        if kind == 0 && abs(ng.y) < 0.8 && p.y > 4.0 {
+            // rain draws soot and rust down whatever stands on a roof, and
+            // once the flood has been over it, silt
+            let had = select(0.0, 0.34, env.broke.x > 60.0);
+            c = mix(c, vec3(0.085, 0.062, 0.045), saturate(smoothstep(0.46, 0.74, runs) * 0.34 + had * smoothstep(0.22, 0.62, runs * 0.6 + worn * 0.5)));
+        }
     }
     if env.broke.x > 60.0 && abs(p.x - 1112.0) < 0.4 && abs(p.z - YM) < 9.3 && p.y > 2.0 && p.y < 4.8 {
         // the banner's still up at one end, and in ribbons at the other
