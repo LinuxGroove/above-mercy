@@ -322,7 +322,7 @@ fn front_look(i: Out, eye: vec3<f32>) -> vec4<f32> {
     // thick with the valley's own earth: what's whipped up is paler, never white
     s.albedo = mix(vec3(0.092, 0.075, 0.056), vec3(0.62, 0.575, 0.51), white);
     s.albedo *= mix(0.75, 1.15, saturate(noise2(q * 0.06 + 3.0).x + 0.5));
-    s.rough = mix(0.30, 0.80, white);
+    s.rough = mix(0.42, 0.80, white);
     s.metal = 0.0;
     let at = outside(env, p);
     let g = (at - env.grid.xyz) / env.grid.w / env.cells.xyz;
@@ -336,6 +336,10 @@ fn front_look(i: Out, eye: vec3<f32>) -> vec4<f32> {
     // the sun comes through thin crests and the foam on them
     let through = pow(saturate(dot(normalize(p - eye), env.sun.xyz)), 3.0) * 0.5 + 0.12;
     o += s.albedo / PI * env.sun_color.rgb * s.sun * through * mix(0.35, 1.0, white) * trough;
+    // the air round it is full of its own spray, so its slicks give back that
+    // and never a clear blue sky
+    let gray = dot(o, vec3(0.3, 0.5, 0.2));
+    o = mix(o, gray * vec3(1.10, 1.0, 0.88) * 0.72, saturate((o.b - o.r * 0.88) / (gray + 1e-4) * 3.0));
     return vec4(o, 0.85);
 }
 @fragment
