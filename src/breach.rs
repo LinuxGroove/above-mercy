@@ -164,9 +164,9 @@ struct RubbleMaterial {
     sky: Handle<Image>,
     #[texture(3, dimension = "2d_array")]
     #[sampler(4)]
-    scan_color: Handle<Image>,
+    panel_color: Handle<Image>,
     #[texture(5, dimension = "2d_array")]
-    scan_shape: Handle<Image>,
+    panel_shape: Handle<Image>,
     #[texture(6, dimension = "3d")]
     #[sampler(8)]
     sun: Handle<Image>,
@@ -448,7 +448,7 @@ pub fn plugin(app: &mut App) {
 
 fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut rubble: ResMut<Assets<RubbleMaterial>>, mut torrent: ResMut<Assets<TorrentMaterial>>, mut images: ResMut<Assets<Image>>, maps: Res<Maps>, env: Res<Env>, front: Res<Front>) {
     let (sky, sun, light) = (maps.sky.clone(), maps.air_sun.clone(), maps.air_light.clone());
-    let r = rubble.add(RubbleMaterial { env: *env, sky: sky.clone(), scan_color: maps.scan_color.clone(), scan_shape: maps.scan_shape.clone(), sun: sun.clone(), light: light.clone(), wall: maps.wall.clone(), wall_light: maps.wall_light.clone() });
+    let r = rubble.add(RubbleMaterial { env: *env, sky: sky.clone(), sun: sun.clone(), light: light.clone(), wall: maps.wall.clone(), wall_light: maps.wall_light.clone(), panel_color: maps.panel_color.clone(), panel_shape: maps.panel_shape.clone() });
     // froth, from tools/bake/foam.py
     const FOAM: usize = 1024;
     let (froth, n) = load::mips(load::bytes("bake/foam.rgba8"), FOAM, FOAM, false);

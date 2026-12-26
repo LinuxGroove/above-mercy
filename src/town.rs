@@ -421,7 +421,7 @@ fn stood(id: u32, sort: u32) -> bool {
 }
 
 /// What the flood throws up as it goes through: boards, beams, bricks and bits
-/// of roof, each a box the shader finds a place for.
+/// of roof, each broken off all round and with a place the shader finds for it.
 fn wreckage(count: u32) -> Mesh {
     let mut dice = crate::cracks::Dice::new(31);
     // what it's made of: its kind in town.wesl, its colour, and its size
@@ -431,34 +431,53 @@ fn wreckage(count: u32) -> Mesh {
         (0, [0.20, 0.13, 0.08], [2.0, 6.0], [0.14, 0.18], [0.14, 0.18]),
         (1, [0.33, 0.12, 0.075], [0.4, 1.6], [0.3, 0.9], [0.24, 0.36]),
         (5, [0.10, 0.09, 0.085], [1.0, 3.0], [0.4, 1.3], [0.08, 0.14]),
-        (4, [0.50, 0.50, 0.47], [1.2, 4.0], [0.8, 2.2], [0.05, 0.1]),
+        (4, [0.40, 0.385, 0.35], [0.9, 3.2], [0.6, 1.8], [0.04, 0.08]),
         (0, [0.16, 0.16, 0.17], [0.8, 3.0], [0.5, 1.5], [0.02, 0.05]),
     ];
     let (mut pos, mut facing, mut tint, mut light, mut bent, mut make, mut index) = (vec![], vec![], vec![], vec![], vec![], vec![], vec![]);
     for k in 0..count {
         let (kind, c, a, b, t) = sorts[(dice.f() * 6.999) as usize];
         let half = Vec3::new(dice.range(a[0], a[1]), dice.range(t[0], t[1]), dice.range(b[0], b[1])) * 0.5;
-        let shade = dice.range(0.7, 1.2);
-        for axis in 0..3 {
-            for side in [-1.0f32, 1.0] {
-                let at = pos.len() as u32;
-                let mut n = Vec3::ZERO;
-                n[axis] = side;
-                let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
-                for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0f32)] {
-                    let mut p = n * half;
-                    p[u] = half[u] * x;
-                    p[v] = half[v] * y;
-                    pos.push(p.to_array());
-                    facing.push([(n.x * 32767.0) as i16, (n.y * 32767.0) as i16, (n.z * 32767.0) as i16, (4000 + k) as i16]);
-                    let c = c.map(|c| ((c * shade).sqrt().min(1.0) * 255.0) as u8);
-                    tint.push([c[0], c[1], c[2], 190]);
-                    light.push([60u8, 62, 66, 200]);
-                    bent.push([0i8, 127, 0, 0]);
-                    make.push([kind, 0, 0, (dice.f() * 255.0) as u8]);
-                }
-                index.extend([0, 1, 2, 0, 2, 3].map(|i| at + i));
-            }
+        // boards are splintered at both ends, sheets are broken all round
+        let round: Vec<Vec2> = if half.z < 0.14 {
+            let mut end = || dice.range(-1.0, 1.0) * half.z * 2.5;
+            let (p, q) = ([end(), end(), end()], [end(), end(), end()]);
+            vec![(-half.x + p[0], -half.z), (half.x + q[0], -half.z), (half.x + q[1], half.z * 0.2), (half.x + q[2], half.z), (-half.x + p[1], half.z), (-half.x + p[2], -half.z * 0.2)].into_iter().map(Vec2::from).collect()
+        } else {
+            let n = 5 + (dice.f() * 3.99) as usize;
+            let from = dice.f() * std::f32::consts::TAU;
+            (0..n)
+                .map(|i| {
+                    let a = from + (i as f32 + dice.range(-0.35, 0.35)) / n as f32 * std::f32::consts::TAU;
+                    let (x, y) = (a.cos(), a.sin());
+                    // out toward a sheet's own straight sides, and short of them
+                    let far = (1.0 / x.abs().max(y.abs())).min(1.25) * dice.range(0.55, 1.0);
+                    Vec2::new(x * far * half.x, y * far * half.z)
+                })
+                .collect()
+        };
+        let shade = dice.range(0.45, 1.1);
+        let c = c.map(|c| ((c * shade).sqrt().min(1.0) * 255.0) as u8);
+        let mut corner = |p: Vec3, n: Vec3| {
+            pos.push(p.to_array());
+            facing.push([(n.x * 32767.0) as i16, (n.y * 32767.0) as i16, (n.z * 32767.0) as i16, (4000 + k) as i16]);
+            tint.push([c[0], c[1], c[2], 190]);
+            light.push([60u8, 62, 66, 200]);
+            bent.push([0i8, 127, 0, 0]);
+            make.push([kind, 0, 0, (dice.f() * 255.0) as u8]);
+            pos.len() as u32 - 1
+        };
+        for side in [-1.0f32, 1.0] {
+            let up = Vec3::Y * side;
+            let mid = corner(up * half.y, up);
+            let ring: Vec<u32> = round.iter().map(|q| corner(Vec3::new(q.x, half.y * side, q.y), up)).collect();
+            index.extend((0..ring.len()).flat_map(|i| [mid, ring[i], ring[(i + 1) % ring.len()]]));
+        }
+        for (i, &p) in round.iter().enumerate() {
+            let q = round[(i + 1) % round.len()];
+            let n = Vec3::new(q.y - p.y, 0.0, p.x - q.x).normalize_or_zero();
+            let at = [(p, -1.0), (q, -1.0), (q, 1.0), (p, 1.0f32)].map(|(q, y)| corner(Vec3::new(q.x, half.y * y, q.y), n));
+            index.extend([0, 1, 2, 0, 2, 3].map(|i: usize| at[i]));
         }
     }
     use bevy::mesh::VertexAttributeValues as V;
@@ -535,7 +554,7 @@ pub fn build(
     for mesh in load::meshes("town") {
         commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(stone.clone()), Transform::IDENTITY, still()));
     }
-    commands.spawn((Mesh3d(meshes.add(wreckage(if crate::PHONE { 400 } else { 2600 }))), MeshMaterial3d(stone.clone()), Transform::IDENTITY, NoFrustumCulling, Wreckage, Visibility::Hidden, still()));
+    commands.spawn((Mesh3d(meshes.add(wreckage(if crate::PHONE { 400 } else { 4400 }))), MeshMaterial3d(stone.clone()), Transform::IDENTITY, NoFrustumCulling, Wreckage, Visibility::Hidden, still()));
     let trees: Vec<_> = load::meshes("trees").into_iter().map(|m| meshes.add(m)).collect();
     let stand = load::bytes("bake/trees.bin");
     for t in stand[4..].chunks_exact(36) {
