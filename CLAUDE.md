@@ -10,10 +10,12 @@ cargo test                                             # the dam's rules, with n
 cargo run --release -- --sim=8                         # how long the dam lasts with nobody helping, by seed
 target/release/above-mercy --shot=a.png --size=2560x1440 --ahead=170 --spray=1200 --after=40   # a picture, no window; --view=ex,ey,ez,tx,ty,tz,lens (z up), --hud
 target/release/above-mercy --shot=a.png --size=2560x1440 --ahead=190 --bench=600               # frame times, and each pass on the graphics card
-target/release/above-mercy --film=folder --seconds=30 --from=0 --ahead=150 --hud               # a stand-in pilot flies a take, saved frame by frame (30 a second, or 60 with --rate=60)
+target/release/above-mercy --film=folder --seconds=30 --from=0 --ahead=150 --hud               # a stand-in pilot flies a take, saved frame by frame (30 a second, or 60 with --rate=60) with its sound.wav
 VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json tools/shoot.sh a.png --size=960x540 --scans=512 --after=10   # with no graphics card (about 1 s a frame)
 cargo run -- --touch --size=1280x720                   # the phone's sticks and buttons, a mouse being one finger
 tools/android.sh [arm64-v8a|x86_64]                    # the Android APK (needs the SDK and NDK; android/README.md)
+target/release/above-mercy --listen=a.wav --seconds=78 --ahead=300 --scene=flying:0 [--told]   # what a take sounds like, with nothing drawn (seconds to make); --told writes down each sound as it plays
+python tools/sound/make.py CLIPS [names]               # makes assets/sound/ again from the recordings (its header says where they come from)
 tools/bake/all.sh WORK 40                              # bakes the light, meshes and maps again (Python, embree, bpy)
 ```
 
@@ -49,8 +51,10 @@ tools/bake/all.sh WORK 40                              # bakes the light, meshes
 | `src/cliffs.rs`, `src/shaders/cliff.wesl`, `tools/bake/cliffs_*.py` | Photo-scanned rock over the canyon's walls: `cliffs_scan.py` gives each scan sides, `cliffs_place.py` sets them, `cliffs_light.py` lights them (and the made rock round them) into `bake/cliffs.z`; three sizes by distance, and three more from `cliffs_far.py` (`bake/cliffs_far.z`, made again after `cliffs.z`) |
 | `src/water.rs` | Leaks as jets: the mist worked out in a grid each frame, and up to 1.5 million spray quads placed by the vertex shader |
 | `src/air.rs`, `src/smooth.rs` | Haze and light shafts, the film grade, and gathering frames into smooth edges |
+| `src/mixer.rs` | The mixing desk, with nothing of the game in it: loops and single sounds, each with a level for each ear, dullness, a delay and an echo, and one mix out. The speakers and a film's `sound.wav` get the same one |
+| `src/sound.rs`, `tools/sound/`, `assets/sound/` | What is heard: each frame it works out every sound from the game's state and from where the camera is (near is louder and brighter, far comes later, as sound does). `make.py` makes its 104 clips from 117 Freesound recordings; everyone whose license asks is named on the pause page, which a test checks |
 | `src/hud.rs` | The clock, people out, dam strength, grout |
-| `src/pause.rs` | Pausing and its menu (Keep flying, Start over, Quit), F11, and holding the mouse. A line is chosen in `Last`, so the press that chose it does nothing in the game |
+| `src/pause.rs` | Pausing and its menu (Keep flying, Sound, Start over, Quit), F11, and holding the mouse. A line is chosen in `Last`, so the press that chose it does nothing in the game |
 | `src/touch.rs`, `touch/glass.rs` | Playing by touch, as in Potluck: two sticks with glass buttons round them, into `Sticks` |
 | `android/`, `crates/android/` | The app round the game on Android, and the library it loads |
 | `snap/`, `.github/workflows/`, `tools/version.sh`, `tools/pack-assets.sh` | Builds: the version from git, and the assets every build ships (only the scans `load.rs` and `cliffs.rs` name) |

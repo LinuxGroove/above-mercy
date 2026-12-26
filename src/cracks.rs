@@ -97,6 +97,10 @@ impl Crack {
     pub fn length(&self) -> f32 {
         *self.along.last().unwrap_or(&0.0)
     }
+    /// Whether it began by itself, rather than off another.
+    pub fn first(&self) -> bool {
+        self.depth == 0
+    }
     /// How wide it is at a point, in metres.
     pub fn wide(&self, i: usize) -> f32 {
         let s = self.along[i];

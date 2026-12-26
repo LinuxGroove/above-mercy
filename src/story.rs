@@ -44,6 +44,16 @@ pub struct Story {
 }
 
 impl Story {
+    pub fn new(start: Option<(Scene, f32)>, seed: u64) -> Story {
+        let (scene, t) = start.unwrap_or((Scene::Morning, 0.0));
+        Story { scene, t, next: None, dark: if start.is_some() { 0.0 } else { 1.0 }, seed, seen: false }
+    }
+
+    /// How dark the picture is, between scenes.
+    pub fn dark(&self) -> f32 {
+        self.dark
+    }
+
     /// Goes dark and starts a new flight, from the pause menu.
     pub fn fly_again(&mut self) {
         self.next = Some(Scene::Flying);
@@ -114,8 +124,7 @@ struct Go(Hands);
 pub struct Flying;
 
 pub fn plugin(app: &mut App, start: Option<(Scene, f32)>, seed: u64) {
-    let (scene, t) = start.unwrap_or((Scene::Morning, 0.0));
-    app.insert_resource(Story { scene, t, next: None, dark: if start.is_some() { 0.0 } else { 1.0 }, seed, seen: false })
+    app.insert_resource(Story::new(start, seed))
         .add_systems(Startup, build)
         .add_systems(Update, (tell.after(pilot::fly).before(pilot::wear), show).chain());
 }
@@ -158,7 +167,7 @@ fn build(mut commands: Commands, fonts: Res<Fonts>, touch: Option<Res<ByTouch>>)
 
 /// Moves the story on.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn tell(
+pub fn tell(
     mut commands: Commands,
     time: Res<Time>,
     (keys, mouse, pads): (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>, Query<&Gamepad>),
