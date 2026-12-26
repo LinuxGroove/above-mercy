@@ -276,6 +276,8 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
     var n = ng;
     var c = base;
     var glow = base * i.make.z * 16.0;
+    // a traffic light shows one of its three at a time
+    if i.make.z > 0.01 && ((base.g > base.r * 1.5 && base.g > base.b * 1.3) || (base.r > base.g * 1.15 && base.g > base.r * 0.3 && base.b < base.g * 0.25)) { glow *= 0.02; c *= 0.10; }
     // rain and soot run down what stands
     let worn = fbm(p * vec3(0.55, 0.55, 0.55) + dice * 9.0);
     let runs = fbm(vec3(p.x * 1.3, p.y * 0.11, p.z * 1.3) + 40.0);
