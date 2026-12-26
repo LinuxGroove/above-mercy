@@ -105,7 +105,8 @@ fn build(mut commands: Commands, fonts: Res<Fonts>, touch: Option<Res<ByTouch>>)
             }
         });
         // the license asks for this wherever the cars are
-        p.spawn(says("Cars by Daniel Zhabotinsky, dmitry04, BaldGuyMartin, pixeluvw and source5525, changed, CC BY 4.0. Rock and concrete scans from Poly Haven.", &fonts.plain, 1.8));
+        p.spawn(says("Cars by Daniel Zhabotinsky, dmitry04, BaldGuyMartin, pixeluvw and source5525, changed, CC BY 4.0. Rock, concrete and tree scans from Poly Haven.", &fonts.plain, 1.8));
+        p.spawn(says("People from MakeHuman, moving as captured by mocap.cs.cmu.edu (NSF EIA-0196217).", &fonts.plain, 1.8));
     });
 }
 

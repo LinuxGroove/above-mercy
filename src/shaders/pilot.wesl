@@ -96,7 +96,8 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     let up = n.y * 0.5 + 0.5;
     s.ambient = sky_up * PI * mix(vec3(0.62, 0.50, 0.40), vec3(1.15, 1.2, 1.3), up) * g.a;
     s.ao = g.a;
-    s.bent = n;
+    // what shines on the suit from the sides is canyon, not open sky
+    s.bent = vec3(0.0, 1.0, 0.0);
     s.hollow = mix(0.6, 1.0, g.a);
     var e = env;
     e.pilot.w = 0.0;

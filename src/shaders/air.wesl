@@ -104,8 +104,11 @@ fn march(@builtin(global_invocation_id) id: vec3<u32>) {
             if st < 1e-8 { continue; }
             let vis = sun_at(p);
             let g = (p - env.grid.xyz) / env.grid.w / env.cells.xyz;
-            let amb = textureSampleLevel(light_map, smp, g, 0.0).rgb;
             let mm = m / st;
+            // light that's been round and round in thick mist has lost the
+            // sky's blue, and picked up the color of the ground
+            var amb = textureSampleLevel(light_map, smp, g, 0.0).rgb;
+            amb = mix(amb, dot(amb, vec3(0.30, 0.55, 0.15)) * vec3(1.10, 1.0, 0.86), 0.72 * mm);
             let e = exp(-od) * mix(ph, phm, mm) + mm * (exp(-od * 0.25) * 0.045 + exp(-od * 0.06) * 0.02);
             let al = 1.0 - exp(-st * (b - a) / f32(looks) * ln);
             l += tr * al * (env.sun_color.rgb * vis * e + amb * mix(0.85, 1.0 / (1.0 + od * 0.15), mm));

@@ -52,6 +52,26 @@ pub fn out(time: f32) -> u32 {
     (PEOPLE * f * f * (3.0 - 2.0 * f)) as u32
 }
 
+/// What became of the people of Mercy.
+#[derive(Debug, PartialEq)]
+pub struct Toll {
+    /// By road, before it went.
+    pub out: u32,
+    /// Up the hillsides, in time.
+    pub high: u32,
+    pub lost: u32,
+}
+
+/// How many had got where when the dam went. The longer it held, the more of
+/// those still in town had been told, and were already climbing.
+pub fn toll(time: f32) -> Toll {
+    let out = out(time);
+    let rest = PEOPLE as u32 - out;
+    let f = (time / 720.0).clamp(0.0, 1.0);
+    let high = (rest as f32 * (0.30 + 0.60 * f * f * (3.0 - 2.0 * f))) as u32;
+    Toll { out, high, lost: rest - high }
+}
+
 pub fn clock(t: f32) -> String {
     format!("{}:{:02}.{}", t as u32 / 60, t as u32 % 60, (t * 10.0) as u32 % 10)
 }
@@ -106,13 +126,22 @@ fn build(mut commands: Commands, fonts: Res<Fonts>) {
     ));
 }
 
-fn tell(wall: Res<Wall>, pilot: Res<Pilot>, mut says: Query<(&Says, &mut Text)>, mut fills: Query<(&Fills, &mut Node)>, mut sight: Query<&mut BorderColor, With<Sight>>) {
+fn tell(wall: Res<Wall>, pilot: Res<Pilot>, mut says: Query<(&Says, &mut Text)>, mut fills: Query<(&Fills, &mut Node)>, mut sight: Query<&mut BorderColor, With<Sight>>, mut corners: Query<&mut Node, (With<Corner>, Without<Fills>)>) {
+    // once it's gone there's nothing left to hold, or to aim at
+    let shown = if wall.over() { Display::None } else { Display::Flex };
+    for mut n in &mut corners {
+        if n.display != shown {
+            n.display = shown;
+        }
+    }
     for (s, mut t) in &mut says {
         let new = match s {
             Says::Clock => clock(wall.time),
             Says::People => format!("{} of {} people out of Mercy", out(wall.time), PEOPLE as u32),
             Says::Dam => format!("Dam strength {}%", wall.strength.ceil() as u32),
-            Says::End if wall.over() => format!("The dam gave way\nYou held it for {}", clock(wall.time)),
+            Says::End if wall.over() => {
+                format!("The dam gave way\nYou held it for {}", clock(wall.time))
+            }
             Says::End => String::new(),
         };
         if t.0 != new {
@@ -128,6 +157,6 @@ fn tell(wall: Res<Wall>, pilot: Res<Pilot>, mut says: Query<(&Says, &mut Text)>,
     }
     for mut b in &mut sight {
         // brighter when the lance can reach what's under it
-        *b = BorderColor::all(Color::srgba(1.0, 1.0, 1.0, if pilot.aim.is_some() { 0.9 } else { 0.3 }));
+        *b = BorderColor::all(Color::srgba(1.0, 1.0, 1.0, if wall.over() { 0.0 } else if pilot.aim.is_some() { 0.9 } else { 0.3 }));
     }
 }

@@ -1,6 +1,7 @@
 # Mercy: Main Street in brick (modules made for All City), houses, trees, poles and cars. Main Street runs along x at y=YM
 import S;from S import *
 import bmesh
+from zlib import crc32
 AC='/root/dam/ac/assets/models/';YM=96.
 def gz(x):return -.008*np.asarray(x,float)+3.1
 rng=np.random.default_rng(12);KIT={}
@@ -71,12 +72,12 @@ def shop(x,side,n,fl,wall,nm,depth=20):   # n modules of 2 m, fl floors; side +1
         put(K('facade/'+('door' if i==dr else 'shop_front')+'.glb',wall),X(i),y,zb,rz,(1,1,H0))
         for f in range(1,fl):put(K('facade/'+style,wall),X(i),y,zb+3*H0+(f-1)*3*H1,rz,(1,1,H1))
         zt=zb+3*H0+(fl-1)*3*H1;put(K('facade/cornice.glb',wall),X(i),y,zt,rz);put(K('facade/parapet.glb',wall),X(i),y,zt+.55,rz)
-        if rng.random()<.8 and nm:put(K('facade/awning.glb'),X(i),y,zb+.55,rz,(1,1.25,1.1)) if hash(nm)%3 else None
+        if rng.random()<.8 and nm:put(K('facade/awning.glb'),X(i),y,zb+.05,rz,(1,1.25,1.1)) if crc32(nm.encode())%3 else None
     d=depth;e=.02;ya,yb=sorted((y+side*.28,y+side*d));boxm('body',x-w/2,x+w/2,ya,yb,zb-.3,zt+.05,wall)
     for a in(-1,1):boxm('par',x+a*(w/2)-.3*(a>0),x+a*(w/2)+.3*(a<0),ya,yb,zt,zt+1.1,wall)
     boxm('parb',x-w/2,x+w/2,*(sorted((y+side*(d-.3),y+side*d))),zt,zt+1.1,wall);boxm('roof',x-w/2+.3,x+w/2-.3,ya,yb,zt,zt+.12,DARK)
     if nm:
-        boxm('sb',x-w*.42,x+w*.42,*sorted((y-side*.02,y-side*.34)),zb+3*H0-.95,zb+3*H0-.12,SIGNB[hash(nm)%len(SIGNB)]);sign(nm,x,y-side*.36,zb+3*H0-.54,.74,0 if side>0 else math.pi,CREAM)
+        boxm('sb',x-w*.42,x+w*.42,*sorted((y-side*.02,y-side*.34)),zb+3*H0-.95,zb+3*H0-.12,SIGNB[crc32(nm.encode())%len(SIGNB)]);sign(nm,x,y-side*.36,zb+3*H0-.54,.74,0 if side>0 else math.pi,CREAM)
     r=rng.random()
     put(K('facade/roof_hut.glb'),x+rng.uniform(-w/4,w/4),y+side*d*.6,zt+.1,rng.integers(0,4)*math.pi/2);put(K('facade/ac_unit.glb'),x+w*.2,y+side*d*.35,zt+.1,0,(2,2,2));put(K('facade/roof_vent.glb'),x-w*.25,y+side*d*.45,zt+.1)
     if fl>=4:put(K('facade/roof_tank.glb'),x-w*.12,y+side*d*.7,zt+.1)

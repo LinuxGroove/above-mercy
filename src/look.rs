@@ -59,6 +59,9 @@ pub struct Maps {
     pub above: Handle<Image>,
     pub scan_color: Handle<Image>,
     pub scan_shape: Handle<Image>,
+    /// The dam's concrete close up, and broken open.
+    pub panel_color: Handle<Image>,
+    pub panel_shape: Handle<Image>,
     pub grade: Handle<Image>,
     /// The wall's face, which its blocks take with them.
     pub wall: Handle<Image>,
@@ -155,6 +158,7 @@ fn maps(mut commands: Commands, mut images: ResMut<Assets<Image>>, size: Res<Sca
     let mut sky = load::raw(load::bytes("bake/sky.rgb9e5"), 6144, 1536, 1, TextureFormat::Rgb9e5Ufloat, 9);
     sky.sampler = load::sampler(ImageAddressMode::Repeat, ImageAddressMode::ClampToEdge, 1);
     let (c, s) = load::scans(size.0);
+    let (panel_color, panel_shape) = load::panels(size.0);
     commands.insert_resource(Maps {
         sky: images.add(sky),
         air_sun: images.add(load::raw(load::bytes("bake/air_sun.r8"), 424, 112, 192, TextureFormat::R8Unorm, 1)),
@@ -162,6 +166,8 @@ fn maps(mut commands: Commands, mut images: ResMut<Assets<Image>>, size: Res<Sca
         above: images.add(load::raw(load::bytes("bake/above.rgba16f"), 1024, 1024, 1, TextureFormat::Rgba16Float, 1)),
         scan_color: images.add(c),
         scan_shape: images.add(s),
+        panel_color: images.add(panel_color),
+        panel_shape: images.add(panel_shape),
         grade: images.add(load::raw(load::bytes("bake/grade.lut"), 48, 48, 48, TextureFormat::Rgba16Float, 1)),
         wall: images.add(crate::surfaces::photo("bake/dam_col.jpg")),
         wall_light: images.add(load::raw(load::bytes("bake/dam_light.rgba"), 512, 256, 1, TextureFormat::Rgba8Unorm, 1)),

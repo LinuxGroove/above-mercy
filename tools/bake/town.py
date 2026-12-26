@@ -7,8 +7,10 @@ import sys
 sys.path.insert(0, "/root/dam")
 import S
 from S import *
+import bmesh
 
 import town_scene as T
+from awnings import close_ends
 from tri import cut
 
 # what the shaders do with a surface (town.wesl has the same numbers)
@@ -79,6 +81,8 @@ def put(M, *a, **k):
         trees.append((int((M.name.split(".") + ["0"])[1]), np.array(o.matrix_world)))
         bpy.data.objects.remove(o)
         return None
+    if M.name.startswith("street/planter"):
+        trees.append((4, np.array(o.matrix_world) @ np.diag([1, 1, 1, 1.0])))
     sort = "house" if M.name.startswith("house") else M.name.split("/")[0]
     if sort in ("house", "vehicles", "street", "landmark"):
         kinds.append(sort)
@@ -91,6 +95,61 @@ def put(M, *a, **k):
 
 
 T.put = put
+# the kit's shop doors are plain slabs and its planters hold two green balls:
+# a shop's door has glass in it, and trees.py grows what's in the planters
+plain_kit = T.K
+DOORS = [(0.030, 0.075, 0.050), (0.115, 0.020, 0.016), (0.020, 0.035, 0.080), (0.045, 0.028, 0.018), (0.38, 0.35, 0.28), (0.030, 0.030, 0.032), (0.10, 0.17, 0.16)]
+fitted = {}
+
+
+def kit(path, wall=None, gl=True):
+    M = plain_kit(path, wall, gl)
+    if path not in ("facade/door.glb", "street/planter.glb"):
+        return M
+    key = (path, wall.name if wall else None)
+    if key in fitted:
+        return fitted[key]
+    M = M.copy()
+    b = bmesh.new()
+    b.from_mesh(M)
+    if path == "street/planter.glb":
+        bmesh.ops.delete(b, geom=[f for f in b.faces if min(v.co.z for v in f.verts) > 0.44 and max(v.co.z for v in f.verts) > 0.58], context="FACES")
+        b.to_mesh(M)
+    else:
+        # everything that was the leaf goes, and the light over it is a pane
+        gone = lambda f: abs(f.calc_center_median().x) < 0.501 and all(0.18 < v.co.y < 0.276 and 0.14 < v.co.z < 2.151 for v in f.verts)
+        bmesh.ops.delete(b, geom=[f for f in b.faces if gone(f)], context="FACES")
+        b.to_mesh(M)
+        for i, x in enumerate(M.materials):
+            if x and x.name.startswith("warm"):
+                M.materials[i] = T.MG
+        k = len(M.materials)
+        paint = T.pbr("leaf" + str(len(fitted)), DOORS[len(fitted) % len(DOORS)], 0.42)
+        brass = T.pbr("pull", (0.42, 0.27, 0.09), 0.3)
+        for x in (paint, T.MG, brass):
+            M.materials.append(x)
+        V, F, mi = [], [], []
+        for x0, x1, y0, y1, z0, z1, m in (
+            (-0.5, -0.37, 0.19, 0.25, 0.15, 2.15, 0), (0.37, 0.5, 0.19, 0.25, 0.15, 2.15, 0), (-0.37, 0.37, 0.19, 0.25, 0.15, 0.46, 0), (-0.37, 0.37, 0.19, 0.25, 2.04, 2.15, 0),
+            (-0.37, 0.37, 0.196, 0.244, 0.93, 0.98, 0), (-0.37, 0.37, 0.215, 0.225, 0.46, 2.04, 1),
+            (-0.34, 0.34, 0.184, 0.19, 0.18, 0.31, 2), (0.41, 0.44, 0.135, 0.155, 0.84, 1.16, 2), (0.41, 0.44, 0.155, 0.19, 0.85, 0.87, 2), (0.41, 0.44, 0.155, 0.19, 1.13, 1.15, 2),
+        ):
+            n = len(V)
+            V += [(a, c, d) for a in (x0, x1) for c in (y0, y1) for d in (z0, z1)]
+            F += [[n + q for q in f] for f in ((0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (1, 5, 7, 3), (0, 2, 6, 4))]
+            mi += [k + m] * 6
+        q = bpy.data.meshes.new("leaf")
+        q.from_pydata(V, [], F)
+        for x in M.materials:
+            q.materials.append(x)
+        q.polygons.foreach_set("material_index", mi)
+        b.from_mesh(q)
+        b.to_mesh(M)
+    fitted[key] = M
+    return M
+
+
+T.K = kit
 # the game grows its own trees (trees.py); only where they stand matters here
 _seen = [0]
 
@@ -193,6 +252,7 @@ for o in bpy.data.objects:
     v, nr, C = [np.concatenate(q) for q in zip(*parts)]
     out.append((base, piece.get(o.name_full, 0), v.astype(np.float32), nr.astype(np.float32), C))
     e.to_mesh_clear()
+close_ends(out)
 pickle.dump((out, kinds, trees, cars), open(sys.argv[1], "wb"), 4)
 from collections import Counter
 

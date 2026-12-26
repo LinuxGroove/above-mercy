@@ -141,7 +141,7 @@ pub fn follow(env: Res<Env>, mut copy: ResMut<EnvCopy>, mut cams: Query<(&Global
         grade.look.z = p.aspect_ratio;
         // the camera's opened up in town, down in the canyon's shade
         // (and not so far with all that bright mist about)
-        let most = 0.75 - 0.4 * ((env.broke.x - 28.0) / 5.0).clamp(0.0, 1.0);
+        let most = 1.0 - 0.35 * ((env.broke.x - 28.0) / 5.0).clamp(0.0, 1.0);
         grade.look.w = most * ((t.translation().x - 560.0) / 340.0).clamp(0.0, 1.0);
     }
 }

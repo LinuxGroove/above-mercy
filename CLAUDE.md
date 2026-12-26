@@ -10,7 +10,7 @@ cargo test                                             # the dam's rules, with n
 cargo run --release -- --sim=8                         # how long the dam lasts with nobody helping, by seed
 target/release/above-mercy --shot=a.png --size=2560x1440 --ahead=170 --spray=1200 --after=40   # a picture, no window; --view=ex,ey,ez,tx,ty,tz,lens (z up), --hud
 target/release/above-mercy --shot=a.png --size=2560x1440 --ahead=190 --bench=600               # frame times, and each pass on the graphics card
-target/release/above-mercy --film=folder --seconds=30 --from=0 --ahead=150 --hud               # a stand-in pilot flies a take, saved frame by frame
+target/release/above-mercy --film=folder --seconds=30 --from=0 --ahead=150 --hud               # a stand-in pilot flies a take, saved frame by frame (30 a second, or 60 with --rate=60)
 VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json tools/shoot.sh a.png --size=960x540 --scans=512 --after=10   # with no graphics card (about 1 s a frame)
 cargo run -- --touch --size=1280x720                   # the phone's sticks and buttons, a mouse being one finger
 tools/android.sh [arm64-v8a|x86_64]                    # the Android APK (needs the SDK and NDK; android/README.md)
@@ -28,14 +28,21 @@ tools/bake/all.sh WORK 40                              # bakes the light, meshes
 | `src/pilot.rs` | `Pilot` (flying, the lance, the camera), `Sticks` (what the player asks for, from any device), the suit, flames and grout jet |
 | `src/pack.rs`, `tools/bake/pilot.py` | What the jetpack's sixteen parts are doing (nozzles, turbines, outer engines, air brakes, fins, side jets, starting up, the afterburners that light after a second of full stick), with nothing drawn, and the bake that splits them. `--view=... --flying=right,up,ahead,speed,turning,boost,seconds-on` poses it close by for a picture |
 | `src/solid.rs`, `tools/bake/solid.py` | What the pilot and the camera can't go through: the dam as sums, everything else as a baked field of distances (`bake/solid.z`; bake it again after moving anything built) |
-| `src/story.rs` | Round a flight: a morning on Main Street, the opening over Mercy, following the water into town once the dam goes, the time, and another go (`--scene=morning\|opening\|street\|shops\|end:seconds` with `--hud`) |
+| `src/story.rs` | Round a flight: a morning on Main Street, the opening over Mercy, following the water into town once the dam goes, who got out (`toll`, from how long the dam held), and another go (`--scene=morning\|opening\|street\|run\|shops\|end:seconds` with `--hud`; the end is 150 s after the break) |
 | `src/hints.rs` | How to fly, on the screen until each control has been used, and the list on the pause page |
 | `src/breach.rs`, `src/shaders/flood.wesl` | The dam giving way (`--broken=seconds`), and where the flood's front is; the water, town, trees, spray and mist all ask `flood.wesl` |
-| `src/town.rs`, `tools/bake/town*.py`, `trees.py` | Mercy: built and lit by the bake, drawn by `town.wesl` and `tree.wesl` |
+| `src/town.rs`, `tools/bake/town*.py`, `awnings.py`, `trees.py` | Mercy: built and lit by the bake, drawn by `town.wesl` and `tree.wesl`; `awnings.py` closes the shop awnings' open ends |
 | `src/cars.rs`, `src/shaders/car.wesl`, `tools/bake/cars.py` | The cars parked in Mercy (thirteen everyday ones by Daniel Zhabotinsky; all CC BY 4.0 and credited on the pause page, or ours): three sizes by distance, panes you see through, and a baked shadow each throws on itself |
 | `tools/bake/cars_more.py`, `cars_made.py` | The six cars worth stopping for. `cars_more.py` readies downloaded ones (Cobra, 1969 Mustang with its nose made a 1969's, Camaro, new Corvette; sources in `cars_src/`); `cars_made.py` makes the 1969 Corvette and the new Mustang from measurements: a body is one smooth sum over space, with openings cut and lines drawn exactly. `SHOW` in `town_light.py` says where each is parked and in what paint |
 | `tools/bake/water_sim.py`, `water_look.py`, `foam.py` | The falling water's pictures, from Blender's fluid simulation (needs a full Blender, not pip's bpy), and the flood's foam |
 | `src/shaders/street.wesl` | What the street looks like from its middle, for windows, puddles and car paint, and the shade and reflections of parked cars |
+| `src/people.rs`, `src/shaders/people.wesl`, `bones.wesl`, `tools/bake/people.py` | The people: fourteen looks from MakeHuman, dressed and given hair and dyes by dice, moved by CMU's motion capture on 22 bones; three sizes by distance |
+| `src/mayhem.rs`, `tools/bake/street.py`, `mayhem_cars.py`, `mayhem.py` | The rush out of town, played back from `bake/mayhem.z`: cars crashing (worked out by MuJoCo), everyone running round them, and what flies off. Only the people running need `mayhem.py` again when the clips in `people.bin` change |
+| `src/shaders/torrent.wesl`, `flung.wesl`, `tools/bake/front_*.py` | The flood's front down Main Street: a real water simulation kept as a sheet that repeats, and the spray, mist and wreckage off it |
+| `src/shaders/after.wesl`, `after()` and `shade()` in `src/town.rs` | The valley from above once the flood has settled, made as the game loads: what still stands (the same dice as `stood` in `flood.wesl`), its shade, and where the water is thrown white round it. `town.wesl` and `river.wesl` ask it once the dam has been gone a minute, since the baked shadows still hold the buildings that went |
+| `src/shaders/river.wesl`, `taken.wesl`, `tools/bake/riverbed.py` | The river by the town, which becomes the brown water over it at the end, and what floats in that. Run `riverbed.py` after every `maps.py` or `town_light.py` |
+| `tools/bake/rooms.py` | The rooms behind Main Street's windows: a picture and depths of each, looked into by `town.wesl` |
+| `tools/bake/tree_parts.py`, `trees_src/` | A scanned tree (Poly Haven) taken apart into wood and sprays of leaves, for `trees.py` |
 | `src/film.rs` | The stand-in pilot, flying through `Sticks` as a player does |
 | `src/look.rs`, `src/load.rs` | The canyon, `Env` (the sun and the pilot, for every shader), loading bakes and scans |
 | `src/surfaces.rs`, `tools/bake/concrete.py` | The dam's face (its poured panels, and broken concrete inside the cracks, are made by `concrete.py`), the lake and the river |
@@ -57,7 +64,7 @@ tools/bake/all.sh WORK 40                              # bakes the light, meshes
 - **WESL traps:** `||` and `&&` need parentheses when mixed; `new` is reserved; a shader that fails to build is only skipped, so read the log. `ABOVE_MERCY_SHADERS` pictures are the quick way to try one.
 - **Order of a frame:** mist, air grid, solid things, air laid over them, spray, flames, `smooth`, bloom, grade.
 - Anything drawn with its own view matrix must use the frame's nudge (`TemporalJitter`), as `Air::to_clip` does, or it shimmers.
-- **Budget:** 60 fps at 1440p on amd-halo's Radeon 8060S. Run `--bench` before and after changes to shaders, and `--without=town,trees,cars,cliffs,rock,flood` (any of them) to see what each costs. Triangles smaller than a few dots are the usual culprit. The town, cliffs and flood lay their depth down first.
+- **Budget:** 60 fps at 1440p on amd-halo's Radeon 8060S. Run `--bench` before and after changes to shaders, and `--without=town,trees,cars,cliffs,rock,flood,people` (any of them) to see what each costs. Triangles smaller than a few dots are the usual culprit. The town, cliffs and flood lay their depth down first.
 
 ## Rules
 
@@ -65,7 +72,7 @@ tools/bake/all.sh WORK 40                              # bakes the light, meshes
 - **Controller first**, and the mouse and keyboard always work too. Everything works offline.
 - `Wall` steps the same from the same seed: draw dice only from `Dice`.
 - Art is our own or CC0/CC BY. Player text is plain, short US English.
-- Nobody is ever shown hurt.
+- **Tone** (Ken, 2026-12-25): grown up. Not everyone makes it out, and the end says how many. Nobody is shown being hit, hurt or dead: whoever the water reaches is gone in it, and there's no gore.
 
 ## Builds
 

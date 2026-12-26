@@ -18,7 +18,9 @@ fn across(p: vec3<f32>, r: vec3<f32>, back: vec3<f32>) -> vec3<f32> {
 fn parked(x: f32, side: f32) -> i32 {
     let k = i32(floor((x - 905.0) / 6.4 + 0.5));
     if k < 0 || k > 71 { return -1; }
-    return i32(textureLoad(cars, vec2(k, select(8, 9, side > 0.0)), 0).x) - 1;
+    // one that's been hit isn't where it was
+    let there = textureLoad(cars, vec2(k, select(8, 9, side > 0.0)), 0);
+    return select(i32(there.x), 0, there.y > 0.0 && env.broke.x > there.y) - 1;
 }
 // how much of the light reaches the road here past the car over it
 fn beside(p: vec3<f32>) -> f32 {

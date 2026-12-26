@@ -33,3 +33,16 @@ Four more, each changed a good deal (`tools/bake/cars_more.py`; badges and lette
 - Chevrolet Corvette C8 Stingray by **source5525** (Hyap)
 
 The 1969 Corvette and the 2026 Mustang are made by `tools/bake/cars_made.py` and are our own; a photo scan by **Austin Beaulier** (CC BY 4.0) helped with the Corvette's proportions, and none of it is in the game.
+
+## The people (`people.z`, `people.bin`, `people/`)
+
+Made by `tools/bake/people.py` from:
+
+- **MakeHuman**'s bodies, clothes, hair and skins (**CC0**, http://www.makehumancommunity.org), as packed in the npm package `ara3d-data` 1.4.0. Maker's marks on the clothes are taken off.
+- Motions from **CMU's motion capture database**. The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217. It may be used and shared in a product, but the motion data itself isn't to be resold.
+
+`mayhem.z` (who runs and drives where) is our own, worked out by `mayhem_cars.py` with MuJoCo and by `mayhem.py`.
+
+## The trees
+
+The street's trees are built by `tools/bake/trees.py` from the wood and leaves of **tree_small_02** by Poly Haven (**CC0**, https://polyhaven.com/a/tree_small_02), taken apart by `tree_parts.py`.

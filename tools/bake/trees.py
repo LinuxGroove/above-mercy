@@ -1,5 +1,9 @@
-"""The town's four trees: limbs grown by dice, with sprays of leaves cut out of
-one small picture. Each at three levels of detail."""
+"""The town's four trees, all from one that was scanned (Poly Haven's
+tree_small_02, CC0, taken apart by tree_parts.py into trees_src): its wood, and
+every leaf and sprig where it really hung. Each at three levels of detail.
+
+    python trees.py TREES.pkl BAKE_FOLDER"""
+import os
 import pickle
 import sys
 
@@ -9,174 +13,162 @@ from embreex.mesh_construction import TriangleMesh
 from PIL import Image, ImageDraw
 from scipy.ndimage import uniform_filter
 
-# height, spread, leaves' colour, how upright
-TREES = [(1, 11.0, 1.0, (0.055, 0.095, 0.022), 0.0), (2, 13.0, 1.05, (0.055, 0.095, 0.022), 0.0), (3, 9.0, 0.9, (0.055, 0.095, 0.022), 0.0), (4, 15.0, 0.5, (0.04, 0.075, 0.02), 1.0)]
-# sprays, how much bigger they are, the thinnest limb kept
-DETAIL = [(5200, 1.0, 0.0), (1500, 1.75, 0.035), (420, 3.0, 0.09)]
+SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "trees_src")
+# height, how much wider than it was, turned by, the leaves' tint
+TREES = [(10.8, 1.0, 0.0, (0.86, 0.90, 0.56)), (12.6, 1.12, 2.1, (0.78, 0.86, 0.50)), (8.8, 1.08, 4.0, (0.95, 0.92, 0.55)), (14.5, 0.62, 5.2, (0.66, 0.78, 0.50))]
+# which trunk, which twigs, and how many of the leaves
+DETAIL = [(0, 1, 1.0), (1, 2, 0.32), (2, None, 0.075)]
 
 
-def leaves(path, S=256, k=4):
-    """Four sprays of leaves side by side: which way each leans, how light it
-    is, and where there are any."""
-    out = np.zeros((S, S * 4, 4), np.uint8)
-    rng = np.random.default_rng(8)
-    for v in range(4):
-        tone = Image.new("L", (S * k, S * k), 0)
-        lx, ly, al = (Image.new("L", tone.size, 128), Image.new("L", tone.size, 128), Image.new("L", tone.size, 0))
-        D = [ImageDraw.Draw(i) for i in (tone, lx, ly, al)]
-        # a twig with leaves either side of it, tip up
-        spots = []
-        for i in range(17):
-            t = i / 16
-            side = 1 if i % 2 else -1
-            spots.append((0.5 + 0.10 * np.sin(t * 3 + v) + side * 0.03, 0.97 - 0.60 * t, side * rng.uniform(0.5, 1.25) * (1 - 0.7 * t)))
-        for i in range(5):
-            spots.append((rng.uniform(0.25, 0.75), rng.uniform(0.3, 0.75), rng.uniform(-1.4, 1.4)))
-        D[3].line([(S * k * (0.5 + 0.10 * np.sin(t * 3 + v)), S * k * (1.0 - 0.66 * t)) for t in np.linspace(0, 1, 12)], fill=255, width=5)
-        D[0].line([(S * k * (0.5 + 0.10 * np.sin(t * 3 + v)), S * k * (1.0 - 0.66 * t)) for t in np.linspace(0, 1, 12)], fill=60, width=5)
-        for x, y, a in spots:
-            a += rng.normal(0, 0.15)
-            L, w = rng.uniform(0.24, 0.33), rng.uniform(0.07, 0.10)
-            u = np.linspace(0, 1, 14)
-            r = w * np.sin(np.pi * u**0.8) ** 0.9 * (1 - 0.35 * u)
-            d, s = np.array([np.sin(a), -np.cos(a)]), np.array([np.cos(a), np.sin(a)])
-            mid = np.array([x, y]) + d * (u[:, None] * L)
-            g = int(rng.uniform(110, 235))
-            for sg in (-1, 1):
-                edge = mid + s * sg * r[:, None]
-                q = [tuple(p * S * k) for p in np.concatenate([mid, edge[::-1]])]
-                D[0].polygon(q, fill=int(g * (1 if sg > 0 else 0.86)))
-                D[1].polygon(q, fill=int(128 + 80 * s[0] * sg))
-                D[2].polygon(q, fill=int(128 + 80 * s[1] * sg))
-                D[3].polygon(q, fill=255)
-            D[0].line([tuple(p * S * k) for p in mid], fill=min(g + 40, 255), width=4)
-        a = np.asarray(al.resize((S, S), Image.BOX))
-        for c, im in enumerate((lx, ly, tone)):
-            # what's in a leaf carries on past its edges, so small sizes don't
-            # go dark
-            on = (np.asarray(al) > 0).astype(np.float32)
-            w = np.asarray(im, np.float32) * on
-            much = uniform_filter(on, 49)
-            f = np.where(on > 0, w, np.where(much > 0.002, uniform_filter(w, 49) / (much + 1e-6), 128.0))
-            out[:, v * S : (v + 1) * S, c] = f.reshape(S, k, S, k).mean((1, 3)).clip(0, 255)
-        out[:, v * S : (v + 1) * S, 3] = a
-    Image.fromarray(out).save(path)
+def picture(f, out, k=3):
+    """The leaves with what isn't leaf cut away, and the leaves' colors
+    carried on past their edges so small sizes don't go dark."""
+    im = Image.open(SRC + "/leaves.jpg").convert("RGB")
+    S = im.size[0]
+    cut = Image.new("L", (S * k, S * k), 0)
+    d = ImageDraw.Draw(cut)
+    for r in range(64):
+        if f"one{r}_uv" not in f:
+            break
+        uv = f[f"one{r}_uv"] * S * k
+        for t in f[f"one{r}_f"]:
+            d.polygon([tuple(uv[i]) for i in t], fill=255)
+    a = np.asarray(cut.resize((S, S), Image.BOX))
+    c = np.asarray(im).astype(np.float32)
+    on = (a > 200).astype(np.float32)
+    w = uniform_filter(on, 31)
+    round_ = np.stack([uniform_filter(c[..., i] * on, 31) for i in range(3)], -1) / (w[..., None] + 1e-6)
+    fill = np.where((w > 0.002)[..., None], round_, (c * on[..., None]).sum((0, 1)) / on.sum())
+    c = np.where(on[..., None] > 0, c, fill)
+    Image.fromarray(np.concatenate([c.clip(0, 255).astype(np.uint8), a[..., None]], -1)).save(out + "/leaves.png")
+    for name in ("trunk", "trunk_shape", "twigs"):
+        Image.open(f"{SRC}/{name}.jpg").convert("RGB").save(f"{out}/tree_{name}.jpg", quality=90)
+    return a
 
 
-def grown(seed, H, spread, upright):
-    r = np.random.default_rng(seed)
-    limbs, tips = [], []
-
-    def grow(p, d, L, rad, lev):
-        n = max(3, int(L / 0.35))
-        pts = [p.copy()]
-        for _ in range(n):
-            d = d + r.normal(0, 0.10 + 0.03 * lev, 3)
-            d[2] += 0.02 + upright * 0.05 if lev else 0
-            d /= np.linalg.norm(d)
-            p = p + d * L / n
-            pts.append(p.copy())
-        rr = np.linspace(rad, rad * (0.55 if lev < 4 else 0.25), n + 1)
-        limbs.append((np.array(pts), rr))
-        if lev >= 4 or L < 0.45:
-            tips.append(np.array(pts))
-            return
-        if lev >= 3:
-            tips.append(np.array(pts[n // 2 :]))
-        k = [0, 5, 4, 4, 3, 3][lev + 1]
-        for i in range(k):
-            t = r.uniform(0.42 if lev == 0 else 0.3, 1.0) if i else 1.0
-            j = int(t * n)
-            b = r.normal(0, 1, 3)
-            b -= d * (b @ d)
-            b /= np.linalg.norm(b)
-            a = r.uniform(0.45, 1.0) * spread if i else 0.25
-            nd = d * np.cos(a) + b * np.sin(a)
-            nd[2] += 0.10
-            nd /= np.linalg.norm(nd)
-            grow(pts[j], nd, L * r.uniform(0.55, 0.78), rr[j] * r.uniform(0.5, 0.7) if i else rr[-1], lev + 1)
-
-    grow(np.zeros(3), np.array([0, 0, 1.0]), H * 0.36, H * 0.022, 0)
-    return limbs, np.concatenate(tips), r
+def up(v):
+    return np.stack([v[..., 0], -v[..., 2], v[..., 1]], -1).astype(np.float64)
 
 
-def tree(seed, H, spread, tint, upright):
-    limbs, tips, r = grown(seed, H, spread, upright)
-    mid = tips.mean(0)
-    size = tips.std(0) * 2 + 0.5
+def facing(p, f):
+    n = np.zeros_like(p)
+    c = np.cross(p[f[:, 1]] - p[f[:, 0]], p[f[:, 2]] - p[f[:, 0]])
+    # corners in one place are one corner, whatever their picture says
+    _, same = np.unique(np.round(p * 2000).astype(np.int64), axis=0, return_inverse=True)
+    same = same.ravel()
+    for k in range(3):
+        np.add.at(n, same[f[:, k]], c)
+    n = n[same]
+    return n / (np.linalg.norm(n, axis=1, keepdims=True) + 1e-12)
+
+
+def tree(f, much, H, wide, spin, tint, bush=False):
+    r = np.random.default_rng(int(H * 10))
+    base = up(f["trunk0_p"])
+    foot = base[base[:, 2] < 0.12].mean(0) * [1, 1, 0]
+    s = H / 4.45
+    c, sn = np.cos(spin), np.sin(spin)
+    M = np.array([[c, -sn, 0], [sn, c, 0], [0, 0, 1.0]]) @ np.diag([wide, wide, 1.0]) * s
+
+    def put(p):
+        p = p - foot
+        # it leaned out of its hedge; a street tree has room to stand straight
+        p = p - np.stack([p[:, 2] * 0.13, -p[:, 2] * 0.19, p[:, 2] * 0], 1) * np.minimum(p[:, 2:3] / 2.5, 1)
+        return p @ M.T
+
+    at = put(up(f["at"]))
+    J = up(f["across"]) @ (M / wide ** 0.5).T
+    lo, hi = f["rects"][f["kind"]][:, :2] / 100 - 0.008, f["rects"][f["kind"]][:, 2:] / 100 + 0.008
+    lo, hi = lo.clip(0, 1), hi.clip(0, 1)
+    if bush:
+        # what's clipped into a round in a planter: the same sprigs, small
+        n = 520
+        i = r.choice(len(at), n, replace=False)
+        f = dict(f, kind=f["kind"][i], uv=f["uv"][i])
+        d = r.normal(0, 1, (n, 3))
+        d[:, 2] = np.abs(d[:, 2])
+        d /= np.linalg.norm(d, axis=1, keepdims=True)
+        lump = 1 + 0.16 * np.sin(d[:, 0] * 5 + 1) * np.cos(d[:, 1] * 6) + 0.10 * np.sin(d[:, 2] * 9 + d[:, 0] * 4)
+        at = d * (r.uniform(0.35, 1.0, (n, 1)) ** 0.4) * lump[:, None] * [0.58, 0.31, 0.50] + [0, 0, 0.54]
+        J, lo, hi = J[i] * (1.0 / s), lo[i], hi[i]
+    area = np.linalg.norm(np.cross(J[:, 0], J[:, 1]), axis=1) * much[f["kind"]]
+    mid = np.average(at, 0, area)
+    size = at.std(0) * 2 + 0.5
     levels = []
-    for nl, big, thin in DETAIL:
-        P, Nn, L, F = [], [], [], []
-        at = 0
-        for p, rr in limbs:
-            if rr[0] < thin:
+    for trunk, twigs, share in DETAIL:
+        P, N, L, F, n0 = [], [], [], [], 0
+        for name, lev, kind in (("trunk", trunk, 0.0), ("twigs", twigs, 0.5)):
+            if lev is None or bush:
                 continue
-            if thin > 0.05:
-                p, rr = p[:: max(1, len(p) // 3)], rr[:: max(1, len(rr) // 3)]
-                if len(p) < 2:
-                    continue
-            k = 8 if rr[0] > 0.05 and thin < 0.05 else 4
-            a = np.linspace(0, 2 * np.pi, k, endpoint=False)
-            t = np.gradient(p, axis=0)
-            t /= np.linalg.norm(t, axis=1, keepdims=True)
-            e = np.cross(t, [0.3, 0.9, 0.1])
-            e /= np.linalg.norm(e, axis=1, keepdims=True)
-            g = np.cross(t, e)
-            n = np.cos(a)[None, :, None] * e[:, None] + np.sin(a)[None, :, None] * g[:, None]
-            P.append((p[:, None] + rr[:, None, None] * n).reshape(-1, 3))
-            Nn.append(n.reshape(-1, 3))
-            L.append(np.tile([0.0, 0, 0, 0.5], (len(p) * k, 1)))
-            i = np.arange(len(p) - 1)[:, None] * k + np.arange(k)[None]
-            j = np.arange(len(p) - 1)[:, None] * k + (np.arange(k)[None] + 1) % k
-            F.append(np.concatenate([np.stack([i, j, j + k], -1).reshape(-1, 3), np.stack([i, j + k, i + k], -1).reshape(-1, 3)]) + at)
-            at += len(p) * k
-        q = tips[r.integers(0, len(tips), nl)] + r.normal(0, 0.20, (nl, 3))
-        a = r.normal(0, 1, (nl, 3)) + (q - mid) / size * 0.8 + [0, 0, -0.2]
-        a /= np.linalg.norm(a, axis=1, keepdims=True)
-        b = np.cross(a, r.normal(0, 1, (nl, 3)))
-        b /= np.linalg.norm(b, axis=1, keepdims=True)
-        s = r.uniform(0.27, 0.40, (nl, 1)) * (H / 11) ** 0.3 * big
-        P.append(np.stack([q - b * s - a * s, q + b * s - a * s, q + b * s + a * s, q - b * s + a * s], 1).reshape(-1, 3))
-        # lit as part of the crown more than as a flat card
-        n = np.cross(b, a)
-        o = (q - mid) / size**1.5
-        n *= np.sign((n * o).sum(1, keepdims=True) + 1e-9)
-        n = n * 0.45 + o / (np.linalg.norm(o, axis=1, keepdims=True) + 1e-6)
-        n /= np.linalg.norm(n, axis=1, keepdims=True)
-        Nn.append(np.repeat(n, 4, 0))
-        v = r.integers(0, 4, nl)
-        uv = np.stack([np.stack([(v + x) / 4, np.full(nl, y)], 1) for x, y in ((0.02, 1.0), (0.98, 1.0), (0.98, 0.0), (0.02, 0.0))], 1)
-        dice = np.repeat(r.random(nl), 4)
-        L.append(np.concatenate([uv.reshape(-1, 2), np.ones((nl * 4, 1)), dice[:, None]], 1))
-        i = np.arange(nl)[:, None] * 4 + at
-        F.append(np.concatenate([i + [0, 1, 2], i + [0, 2, 3]]))
-        levels.append([np.concatenate(P), np.concatenate(Nn), np.concatenate(L), np.concatenate(F), len(P) and at])
-    # how much of the sky each corner sees through the crown: a card is only
-    # part leaves, so rays get through some of them
-    p0, _, _, f0, _ = levels[0]
+            p, fc = put(up(f[f"{name}{lev}_p"])), f[f"{name}{lev}_f"].astype(np.int64)
+            uv = f[f"{name}{lev}_uv"].astype(np.float64)
+            P.append(p)
+            N.append(facing(p, fc))
+            L.append(np.concatenate([uv, np.full((len(p), 1), kind), np.full((len(p), 1), 0.5)], 1))
+            F.append(fc + n0)
+            n0 += len(p)
+        if share < 1:
+            # fewer and bigger, the ones that cover most kept most often
+            n = int(len(at) * share)
+            i = r.choice(len(at), n, replace=False, p=area**0.8 / (area**0.8).sum())
+            big = min((area.sum() / area[i].sum()) ** 0.5, 2.6)
+        else:
+            i, big, n = np.arange(len(at)), 1.0, len(at)
+        q, j, a, b, cu = at[i], J[i] * big, lo[i], hi[i], f["uv"][i]
+        uv = np.stack([np.stack([a[:, 0], a[:, 1]], 1), np.stack([b[:, 0], a[:, 1]], 1), b, np.stack([a[:, 0], b[:, 1]], 1)], 1)
+        P.append((q[:, None] + np.einsum("nki,nij->nkj", uv - cu[:, None], j)).reshape(-1, 3))
+        face = np.cross(j[:, 0], j[:, 1])
+        face /= np.linalg.norm(face, axis=1, keepdims=True) + 1e-12
+        o = (q - mid) / size
+        o /= np.linalg.norm(o, axis=1, keepdims=True) + 1e-6
+        face *= np.sign((face * (o + [0, 0, 0.6])).sum(1, keepdims=True) + 1e-9)
+        # lit partly as the crown it's in, more so the bigger it stands for
+        k = 0.45 if share == 1 else 0.7
+        nn = face * (1 - k) + o * k
+        nn /= np.linalg.norm(nn, axis=1, keepdims=True) + 1e-9
+        N.append(np.repeat(nn, 4, 0))
+        L.append(np.concatenate([uv.reshape(-1, 2), np.ones((n * 4, 1)), np.repeat(r.random(n), 4)[:, None]], 1))
+        g = np.arange(n)[:, None] * 4 + n0
+        F.append(np.concatenate([g + [0, 1, 2], g + [0, 2, 3]], 1).reshape(-1, 3))
+        levels.append([np.concatenate(v) for v in (P, N, L, F)])
+    # how much of the sky each corner sees through the crown; a card is only
+    # part leaf, so rays get through some of them
+    p0, _, _, f0 = levels[1]
     sc = rs.EmbreeScene()
     TriangleMesh(sc, p0.astype(np.float32), f0.astype(np.int32))
     out = []
-    for p, n, l, f, bark in levels:
-        A = np.zeros(len(p))
+    for p, n, l, fc in levels:
+        # by the card, not the corner
+        q = p.copy()
+        k = l[:, 2] > 0.9
+        q[k] = np.repeat(p[k].reshape(-1, 4, 3).mean(1), 4, 0)
+        _, one, inv = np.unique(np.round(q * 50).astype(np.int64), axis=0, return_index=True, return_inverse=True)
+        o0 = q[one]
+        A = np.zeros(len(o0))
         m = 24
         for _ in range(m):
-            d = r.normal(0, 1, (len(p), 3))
+            d = r.normal(0, 1, o0.shape)
             d[:, 2] = np.abs(d[:, 2])
             d /= np.linalg.norm(d, axis=1, keepdims=True)
-            o, w = p + d * 0.25, np.ones(len(p))
-            for _ in range(5):
+            o, w = o0 + d * 0.20, np.ones(len(o0))
+            for _ in range(6):
                 h = sc.run(o.astype(np.float32), d.astype(np.float32), query="DISTANCE")
                 hit = h < 90
-                w[hit] *= 0.55
+                w[hit] *= 0.66
                 o = np.where(hit[:, None], o + d * (h[:, None] + 0.03), o + d * 1000)
             A += w / m
-        col = np.where(l[:, 2:3] > 0.5, np.array([tint]), np.array([[0.105, 0.085, 0.066]]))
-        out.append(dict(p=p, n=n, l=l, f=f, a=A, c=col, bark=bark))
-        print(seed, len(p), len(f), A.mean())
+        A = A[inv.ravel()]
+        if bush:
+            A *= 0.25 + 0.75 * np.clip(np.linalg.norm((q - [0, 0, 0.54]) / [0.58, 0.31, 0.50], axis=1), 0, 1) ** 2
+        col = np.where(l[:, 2:3] > 0.9, np.array([tint]), 1.0)
+        out.append(dict(p=p, n=n, l=l, f=fc, a=A, c=col))
+        print(H, len(p), len(fc), "sees", A.mean().round(3), "from", p.min(0).round(1), "to", p.max(0).round(1), flush=True)
     return out
 
 
 if __name__ == "__main__":
-    leaves(sys.argv[2] + "/leaves.png")
-    pickle.dump([tree(*t) for t in TREES], open(sys.argv[1], "wb"), 4)
+    f = np.load(SRC + "/tree_small_02.npz")
+    a = picture(f, sys.argv[2]) / 255
+    R = (f["rects"] / 100 * len(a)).astype(int)
+    much = np.array([a[y0 : y1 + 1, x0 : x1 + 1].mean() * (x1 - x0) * (y1 - y0) / len(a) ** 2 for x0, y0, x1, y1 in R])
+    pickle.dump([tree(f, much, *t) for t in TREES] + [tree(f, much, 1.1, 1.0, 0.0, (0.62, 0.80, 0.46), True)], open(sys.argv[1], "wb"), 4)

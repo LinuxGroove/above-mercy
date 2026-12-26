@@ -6,7 +6,8 @@ use bevy::prelude::*;
 use crate::breach::{Already, Breach};
 use crate::cracks::Wall;
 use crate::hints::{Hands, caps};
-use crate::hud::{Fonts, PEOPLE, clock, out, words};
+use crate::hud::{Fonts, PEOPLE, clock, toll, words};
+use crate::mayhem::Left;
 use crate::pause::{ByTouch, Paused};
 use crate::pilot::{self, Pilot};
 use crate::smooth::Cut;
@@ -22,9 +23,11 @@ pub enum Scene {
     Going,
     /// Main Street, with the water coming.
     Street,
+    /// Down in it, with everyone who's left.
+    Run,
     /// Over the shops as it goes through them.
     Shops,
-    /// The town from up the hill, and how long the dam held.
+    /// On the roofs with those who got up there once the water has gone down, and how long the dam held.
     End,
 }
 
@@ -62,9 +65,12 @@ impl Scene {
         Some(match self {
             Scene::Morning => Shot { eye: [v(1207.0, 95.3, -4.15), v(1201.0, 95.9, -4.0)], to: [v(1190.0, 91.4, -4.7), v(1183.0, 91.9, -4.5)], lens: 30.0, long: 6.0 },
             Scene::Opening => Shot { eye: [v(1290.0, 128.0, 34.0), v(1258.0, 120.0, 30.0)], to: [v(900.0, 66.0, 34.0), v(880.0, 60.0, 38.0)], lens: 28.0, long: 8.0 },
-            Scene::Street => Shot { eye: [v(1165.0, 97.5, 3.4), v(1156.0, 97.2, 3.9)], to: [v(1000.0, 95.5, 12.0), v(1000.0, 95.5, 14.0)], lens: 27.0, long: 8.0 },
-            Scene::Shops => Shot { eye: [v(1182.0, 100.0, 22.0), v(1204.0, 106.0, 40.0)], to: [v(1010.0, 86.0, 22.0), v(1050.0, 88.0, 14.0)], lens: 25.0, long: 7.0 },
-            Scene::End => Shot { eye: [v(1400.0, -40.0, 96.0), v(1440.0, -20.0, 104.0)], to: [v(1080.0, 70.0, 0.0), v(1080.0, 64.0, 0.0)], lens: 26.0, long: 26.0 },
+            Scene::Street => Shot { eye: [v(1165.0, 97.5, 3.4), v(1156.0, 97.2, 3.9)], to: [v(1000.0, 95.5, -6.0), v(1000.0, 95.5, 2.0)], lens: 27.0, long: 7.6 },
+            // from far down the street through a long lens, which stacks the
+            // crowd, the wrecks and the water up behind one another
+            Scene::Run => Shot { eye: [v(1236.0, 96.0, -0.9), v(1246.0, 96.0, -0.3)], to: [v(1150.0, 96.0, -0.9), v(1150.0, 96.0, 1.0)], lens: 68.0, long: 7.0 },
+            Scene::Shops => Shot { eye: [v(1262.0, 99.0, 15.0), v(1290.0, 104.0, 40.0)], to: [v(1206.0, 95.0, -5.0), v(1200.0, 94.0, 0.0)], lens: 25.0, long: 5.6 },
+            Scene::End => Shot { eye: [v(1254.2, 110.0, 12.7), v(1268.0, 98.5, 21.5)], to: [v(1180.0, 106.5, 9.6), v(1130.0, 98.0, 5.5)], lens: 27.0, long: 26.0 },
             _ => return None,
         })
     }
@@ -73,8 +79,9 @@ impl Scene {
     fn since(self) -> Option<f32> {
         match self {
             Scene::Street => Some(25.6),
-            Scene::Shops => Some(33.6),
-            Scene::End => Some(40.6),
+            Scene::Run => Some(33.4),
+            Scene::Shops => Some(40.5),
+            Scene::End => Some(150.0),
             _ => None,
         }
     }
@@ -116,7 +123,8 @@ pub fn plugin(app: &mut App, start: Option<(Scene, f32)>, seed: u64) {
 /// A scene by its name, and how far into it, for `--scene=street:3`.
 pub fn named(s: &str) -> Option<(Scene, f32)> {
     let (name, t) = s.split_once(':').unwrap_or((s, "0"));
-    let scene = [("morning", Scene::Morning), ("opening", Scene::Opening), ("flying", Scene::Flying), ("street", Scene::Street), ("shops", Scene::Shops), ("end", Scene::End)].into_iter().find(|n| n.0 == name)?.1;
+    let scene =
+        [("morning", Scene::Morning), ("opening", Scene::Opening), ("flying", Scene::Flying), ("street", Scene::Street), ("run", Scene::Run), ("shops", Scene::Shops), ("end", Scene::End)].into_iter().find(|n| n.0 == name)?.1;
     Some((scene, t.parse().ok()?))
 }
 
@@ -161,7 +169,7 @@ fn tell(
     mut wall: ResMut<Wall>,
     mut breach: ResMut<Breach>,
     mut pilot: ResMut<Pilot>,
-    mut cut: ResMut<Cut>,
+    (mut cut, mut left): (ResMut<Cut>, ResMut<Left>),
     mut cams: Query<(&mut Transform, &mut Projection), With<Camera3d>>,
     mut lens: Local<Option<f32>>,
 ) {
@@ -179,6 +187,8 @@ fn tell(
     } else {
         story.t += dt;
     }
+    // who's still in the street when the water comes
+    left.set_if_neq(Left(if wall.over() { toll(wall.time).lost } else { 0 }));
     let (scene, t) = (story.scene, story.t);
     let next = match scene {
         Scene::Morning if on || t > 6.0 - FADE => Some(Scene::Opening),
@@ -189,10 +199,10 @@ fn tell(
             None
         }
         Scene::Going if t > GOING => Some(Scene::Street),
-        Scene::Street if on => Some(Scene::End),
-        Scene::Street if t > 8.0 - FADE => Some(Scene::Shops),
-        Scene::Shops if on => Some(Scene::End),
-        Scene::Shops if t > 7.0 - FADE => Some(Scene::End),
+        Scene::Street | Scene::Run | Scene::Shops if on => Some(Scene::End),
+        Scene::Street if t > 7.6 - FADE => Some(Scene::Run),
+        Scene::Run if t > 7.0 - FADE => Some(Scene::Shops),
+        Scene::Shops if t > 5.6 - FADE => Some(Scene::End),
         Scene::End if on && t > 1.5 => Some(Scene::Flying),
         _ => None,
     };
@@ -242,6 +252,19 @@ fn tell(
     }
 }
 
+/// What became of everyone, after holding it this long.
+fn told(time: f32) -> String {
+    let t = toll(time);
+    if t.lost == 0 && t.high == 0 {
+        return "Everyone was out of Mercy.".into();
+    }
+    let mut says = format!("{} got out by road.\n{} made it to high ground.", t.out, t.high);
+    if t.lost > 0 {
+        says += &format!("\n{} didn't make it.", t.lost);
+    }
+    says
+}
+
 #[allow(clippy::type_complexity)]
 fn show(
     story: Res<Story>,
@@ -257,14 +280,14 @@ fn show(
     for mut d in &mut dark {
         d.0.set_alpha(story.dark);
     }
-    let seen = |on: bool| if on { Visibility::Inherited } else { Visibility::Hidden };
+    let seen = |on: bool| {
+        if on { Visibility::Inherited } else { Visibility::Hidden }
+    };
     for (p, mut v, text) in &mut pages {
         // the pause page has its own words
         v.set_if_neq(seen(p.0 == story.scene && !paused.0));
         if let Some(mut t) = text {
-            let n = out(wall.time);
-            let says = if n >= PEOPLE as u32 { "Everyone was out of Mercy.".to_string() } else { format!("{n} people got out by road. The rest made it to high ground.") };
-            t.set_if_neq(Text(says));
+            t.set_if_neq(Text(told(wall.time)));
         }
     }
     for mut t in &mut held {
@@ -287,6 +310,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn everyone_is_counted() {
+        for t in 0..1000 {
+            let n = toll(t as f32);
+            assert_eq!(n.out + n.high + n.lost, PEOPLE as u32);
+        }
+        let short = toll(350.0);
+        assert!((650..800).contains(&short.out) && short.high > 500 && short.lost > 300, "{short:?}");
+        assert!(toll(60.0).lost > toll(300.0).lost && toll(300.0).lost > toll(600.0).lost);
+        assert!(told(900.0) == "Everyone was out of Mercy." && told(200.0).ends_with("didn't make it."));
+    }
+
+    #[test]
     fn a_whole_game_and_another() {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
@@ -297,6 +332,7 @@ mod tests {
             .init_resource::<Paused>()
             .init_resource::<Cut>()
             .init_resource::<Breach>()
+            .init_resource::<Left>()
             .insert_resource(Wall::new(3))
             .insert_resource(Pilot::new(START.0, START.1))
             .insert_resource(Story { scene: Scene::Morning, t: 0.0, next: None, dark: 1.0, seed: 3, seen: false })
@@ -324,8 +360,15 @@ mod tests {
         // it never goes back in time
         let jump = app.world().resource::<Breach>().since.unwrap();
         assert!((25.0..26.5).contains(&jump));
-        run(&mut app, Scene::Shops);
-        run(&mut app, Scene::End);
+        assert!(app.world().resource::<Left>().0 > 1000, "a minute isn't long enough for most");
+        let mut was = jump;
+        // the last scene is a while later, once the water has gone down
+        for (next, later) in [(Scene::Run, 4.0..9.0), (Scene::Shops, 4.0..9.0), (Scene::End, 60.0..120.0)] {
+            run(&mut app, next);
+            let now = app.world().resource::<Breach>().since.unwrap();
+            assert!(later.contains(&(now - was)), "{next:?} begins at {now}, after {was}");
+            was = now;
+        }
         for _ in 0..90 {
             app.update();
         }

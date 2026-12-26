@@ -16,9 +16,10 @@ from cliffs_scan import load
 from light import damface
 
 WORK, CLIFFS = sys.argv[1], sys.argv[2]
-# how often each cliff is tried, and how big it may be made
-WALLS = {"namaqualand_cliff_02": (0.46, 1.5, 2.6), "namaqualand_cliff_01": (0.20, 2.2, 3.6), "mountainside": (0.34, 1.5, 2.7)}
-STONES = {"namaqualand_boulder_02": (0.26, 1.0, 2.6), "namaqualand_boulder_03": (0.16, 0.8, 2.2), "namaqualand_boulder_04": (0.22, 0.7, 2.6), "namaqualand_boulder_06": (0.14, 1.5, 4.0), "boulder_01": (0.22, 1.2, 3.6)}
+# how often each cliff is tried, and how big it may be made. The ones that are
+# never tried are weathered round: made this big they look like heaped pebbles
+WALLS = {"namaqualand_cliff_02": (0.44, 1.6, 3.0), "namaqualand_cliff_01": (0.0, 2.2, 3.6), "mountainside": (0.56, 1.6, 3.2)}
+STONES = {"namaqualand_boulder_02": (0.38, 0.8, 2.0), "namaqualand_boulder_03": (0.30, 0.7, 2.0), "namaqualand_boulder_04": (0.0, 0.7, 2.6), "namaqualand_boulder_06": (0.0, 1.5, 4.0), "boulder_01": (0.32, 0.9, 2.4)}
 rng = np.random.default_rng(57)
 
 
@@ -141,7 +142,8 @@ if __name__ == "__main__":
                 continue
             best = None
             for _ in range(5):
-                R = frame(out, rng.normal(0, 0.12) + (np.pi if rng.random() < 0.4 else 0), rng.normal(0, 0.25))
+                # its beds lie nearly level, as they do in one canyon
+                R = frame(out, rng.normal(0, 0.06) + (np.pi if rng.random() < 0.3 else 0), rng.normal(0, 0.20))
                 q = m["p"] * size @ R.T + p[i]
                 y = R[:, 1]
                 # how deep inside the made rock each corner would be

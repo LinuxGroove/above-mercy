@@ -73,7 +73,7 @@ pub struct LakeMaterial {
     light: Handle<Image>,
 }
 
-fn bare(d: &mut RenderPipelineDescriptor, layout: &MeshVertexBufferLayoutRef) -> Result<(), SpecializedMeshPipelineError> {
+pub fn bare(d: &mut RenderPipelineDescriptor, layout: &MeshVertexBufferLayoutRef) -> Result<(), SpecializedMeshPipelineError> {
     d.primitive.cull_mode = None;
     if !d.label.as_ref().is_some_and(|l| l.contains("prepass")) {
         d.vertex.buffers = vec![layout.0.get_layout(&[Mesh::ATTRIBUTE_POSITION.at_shader_location(0)])?];
@@ -159,7 +159,7 @@ pub fn photo(name: &str) -> Image {
     out
 }
 
-fn grid(at: impl Fn(usize, usize) -> Vec3, w: usize, h: usize) -> Mesh {
+pub fn grid(at: impl Fn(usize, usize) -> Vec3, w: usize, h: usize) -> Mesh {
     let mut p = Vec::with_capacity((w + 1) * (h + 1));
     let mut i: Vec<u32> = Vec::with_capacity(w * h * 6);
     for y in 0..=h {
@@ -185,13 +185,11 @@ fn build(
     maps: Res<Maps>,
     env: Res<Env>,
     wall: Res<Wall>,
-    size: Res<crate::look::ScanSize>,
 ) {
     let (w, h) = cracks::MAP;
     let harm = images.add(load::raw(bytemuck::cast_slice(&wall.map).to_vec(), w as u32, h as u32, 1, TextureFormat::Rgba8Unorm, 1));
     let (w, h) = cracks::WET;
     let soaked = images.add(load::raw(wall.wet.clone(), w as u32, h as u32, 1, TextureFormat::R8Unorm, 1));
-    let (panel_color, panel_shape) = load::panels(size.0);
     let dam = dams.add(DamMaterial {
         env: *env,
         color: maps.wall.clone(),
@@ -204,8 +202,8 @@ fn build(
         harm: harm.clone(),
         soaked: soaked.clone(),
         going: maps.going.clone(),
-        panel_color: images.add(panel_color),
-        panel_shape: images.add(panel_shape),
+        panel_color: maps.panel_color.clone(),
+        panel_shape: maps.panel_shape.clone(),
     });
     let lake = lakes.add(LakeMaterial { env: *env, sky: maps.sky.clone(), above: maps.above.clone(), sun: maps.air_sun.clone(), light: maps.air_light.clone() });
     let still = (NoFrustumCulling, NotShadowCaster, NotShadowReceiver);
@@ -223,9 +221,7 @@ fn build(
         480,
         far.len() - 1,
     );
-    commands.spawn((Mesh3d(meshes.add(lake_mesh)), MeshMaterial3d(lake.clone()), Transform::IDENTITY, still.clone()));
-    let river = grid(|x, y| Vec3::new(90.0 + 2400.0 * (x as f32 / 48.0).powi(2), -7.5, -400.0 + 800.0 * y as f32 / 16.0), 48, 16);
-    commands.spawn((Mesh3d(meshes.add(river)), MeshMaterial3d(lake.clone()), Transform::IDENTITY, still));
+    commands.spawn((Mesh3d(meshes.add(lake_mesh)), MeshMaterial3d(lake.clone()), Transform::IDENTITY, still));
     commands.insert_resource(Face { dam, lake, harm, soaked });
 }
 

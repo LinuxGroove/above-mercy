@@ -7,11 +7,13 @@
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
-use bevy::image::ImageAddressMode;
+use bevy::image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::mesh::{Indices, MeshVertexAttribute, MeshVertexBufferLayoutRef, PrimitiveTopology, VertexFormat};
 use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
+use bevy::render::RenderApp;
+use bevy::render::extract_resource::ExtractResource;
 use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError, TextureFormat};
 use bevy::shader::ShaderRef;
 
@@ -24,6 +26,8 @@ const TORRENT: Handle<Shader> = bevy::asset::uuid_handle!("6e0a1f0e-3a43-4c0a-9a
 
 /// Where the flood is and what it does to things, for every shader it touches.
 pub const FLOOD: &str = include_str!("shaders/flood.wesl");
+/// What it does to whatever isn't held down.
+pub const TAKEN: &str = include_str!("shaders/taken.wesl");
 
 const MIDDLE: MeshVertexAttribute = MeshVertexAttribute::new("Middle", 988_540_111, VertexFormat::Float32x4);
 const MORE: MeshVertexAttribute = MeshVertexAttribute::new("More", 988_540_112, VertexFormat::Float32x4);
@@ -77,10 +81,19 @@ const LAST: f32 = 8.0;
 const BLOCK: f32 = 5.6;
 const CELLS: (i32, i32) = (23, 26);
 
+/// A time as the map can keep it. The wall opens by the map and the blocks fall
+/// by their own times: a frame between the two and you see through the dam.
+fn kept(t: f32) -> f32 {
+    (t / LAST * 255.0).floor().min(254.0) / 255.0 * LAST
+}
+
 struct Cell {
     at: Vec2,
     /// When it goes; `None` stays.
     goes: Option<f32>,
+    /// Whether it came apart from its neighbours, or is part of one of them:
+    /// concrete breaks in every size, not one.
+    own: bool,
 }
 
 /// The blocks the wall comes apart in, by rows.
@@ -93,7 +106,9 @@ fn cells() -> Vec<Cell> {
             let at = LO + Vec2::new((x as f32 + 0.5 + (y % 2) as f32 * 0.5 - 0.25) + (dice.f() - 0.5) * 0.95, (y as f32 + 0.5) + (dice.f() - 0.5) * 0.95) * BLOCK;
             let stays = at.y < sill(at.x) + dice.range(-5.0, 5.0) || sill(at.x) > 212.0;
             let late = dice.f() * 0.4;
-            out.push(Cell { at, goes: (!stays).then(|| goes(at) + late) });
+            // whole slabs in some places, all small in others
+            let own = dice.f() < 0.30 + 0.62 * (0.5 + 0.5 * (at.x * 0.13 + 1.9 * (at.y * 0.09).sin()).sin());
+            out.push(Cell { at, goes: (!stays).then(|| kept(goes(at) + late)), own });
         }
     }
     out
@@ -101,7 +116,7 @@ fn cells() -> Vec<Cell> {
 
 fn near(cells: &[Cell], p: Vec2) -> impl Iterator<Item = &Cell> {
     let c = ((p - LO) / BLOCK).floor();
-    (-2..=2).flat_map(move |dy| (-2..=2).map(move |dx| (c.x as i32 + dx, c.y as i32 + dy))).filter(|&(x, y)| x >= 0 && y >= 0 && x < CELLS.0 && y < CELLS.1).map(|(x, y)| &cells[(y * CELLS.0 + x) as usize])
+    (-2..=2).flat_map(move |dy| (-2..=2).map(move |dx| (c.x as i32 + dx, c.y as i32 + dy))).filter(|&(x, y)| x >= 0 && y >= 0 && x < CELLS.0 && y < CELLS.1).map(|(x, y)| &cells[(y * CELLS.0 + x) as usize]).filter(|c| c.own)
 }
 
 /// The map the shaders read: when each bit of the wall goes (255 for never),
@@ -120,7 +135,7 @@ pub fn going() -> Image {
                     let p = Vec2::new(LO.x + (x as f32 + 0.5) / w as f32 * SIZE.x, LO.y + SIZE.y - (y as f32 + 0.5) / h as f32 * SIZE.y);
                     let c = near(cells, p).min_by(|a, b| a.at.distance_squared(p).total_cmp(&b.at.distance_squared(p)));
                     if let Some(t) = c.and_then(|c| c.goes) {
-                        *v = (t / LAST * 255.0).min(254.0) as u8;
+                        *v = (t / LAST * 255.0).round() as u8;
                     }
                 }
             });
@@ -155,9 +170,9 @@ struct RubbleMaterial {
     sky: Handle<Image>,
     #[texture(3, dimension = "2d_array")]
     #[sampler(4)]
-    scan_color: Handle<Image>,
+    panel_color: Handle<Image>,
     #[texture(5, dimension = "2d_array")]
-    scan_shape: Handle<Image>,
+    panel_shape: Handle<Image>,
     #[texture(6, dimension = "3d")]
     #[sampler(8)]
     sun: Handle<Image>,
@@ -184,6 +199,11 @@ pub struct TorrentMaterial {
     #[texture(6)]
     #[sampler(7)]
     foam: Handle<Image>,
+    #[texture(8, dimension = "3d", visibility(vertex, fragment))]
+    #[sampler(9, visibility(vertex, fragment))]
+    shape: Handle<Image>,
+    #[texture(10, dimension = "3d", visibility(vertex, fragment))]
+    churn: Handle<Image>,
 }
 
 fn only(d: &mut RenderPipelineDescriptor, layout: &MeshVertexBufferLayoutRef, with: &[MeshVertexAttribute]) -> Result<(), SpecializedMeshPipelineError> {
@@ -259,18 +279,18 @@ impl Shape {
     }
 
     /// Adds a block: an outline on the wall, from one depth to another.
-    fn block(&mut self, round: &[Vec2], c: Vec2, deep: (f32, f32), t: f32, seed: f32) {
+    fn block(&mut self, round: &[Vec2], c: Vec2, deep: (f32, f32), t: f32, seed: f32, size: f32) {
         let mid = [c.x, c.y, (deep.0 + deep.1) * 0.5, t];
         let base = self.at.len() as u32;
         let n = round.len() as u32;
         // rings: in the middle of the front, out over its edge, back, and in again
-        let rings = [(0.0, 0.0), (0.5, 0.0), (1.0, 0.0), (1.0, 0.33), (1.0, 0.67), (1.0, 1.0), (0.5, 1.0), (0.0, 1.0)];
+        let rings = [(0.0, 0.0), (0.5, 0.0), (0.92, 0.0), (1.0, 0.0), (1.0, 0.25), (1.0, 0.5), (1.0, 0.75), (1.0, 1.0), (0.75, 1.0), (0.4, 1.0), (0.0, 1.0)];
         for (r, d) in rings {
             for p in round {
                 let q = c + (*p - c) * r;
                 self.at.push([q.x, q.y, deep.0 + (deep.1 - deep.0) * d]);
                 self.middle.push(mid);
-                self.more.push([seed, BLOCK, if d == 0.0 && deep.0 == 0.0 { 1.0 } else { 0.0 }, 0.0]);
+                self.more.push([seed, size, if d == 0.0 && deep.0 == 0.0 { 1.0 } else { 0.0 }, r]);
             }
         }
         for k in 0..rings.len() as u32 - 1 {
@@ -287,7 +307,7 @@ fn blocks() -> Mesh {
     let cells = cells();
     let mut out = Shape::default();
     let mut dice = Dice::new(21);
-    for c in &cells {
+    for c in cells.iter().filter(|c| c.own) {
         let Some(t) = c.goes else { continue };
         // its outline: a square cut down by every neighbour
         let mut round = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(x, y)| c.at + Vec2::new(x, y) * BLOCK * 2.0).to_vec();
@@ -310,13 +330,14 @@ fn blocks() -> Mesh {
             p.y = p.y.min(209.5);
         }
         // each side in two or three, so it can break up unevenly
-        let fine: Vec<Vec2> = (0..round.len()).flat_map(|i| { let (a, b) = (round[i], round[(i + 1) % round.len()]); let k = ((a.distance(b) / 1.4).ceil() as usize).max(1); (0..k).map(move |j| a + (b - a) * j as f32 / k as f32) }).collect();
+        let fine: Vec<Vec2> = (0..round.len()).flat_map(|i| { let (a, b) = (round[i], round[(i + 1) % round.len()]); let k = ((a.distance(b) / 1.1).ceil() as usize).max(1); (0..k).map(move |j| a + (b - a) * j as f32 / k as f32) }).collect();
         let th = thick(c.at.y);
+        let size = ((0..round.len()).map(|i| round[i].perp_dot(round[(i + 1) % round.len()])).sum::<f32>().abs() * 0.5).sqrt();
         for (k, d) in [(0.0, 5.5), (5.5, 13.0), (13.0, 23.0f32)].into_iter().enumerate() {
             if d.0 > th - 3.0 {
                 break;
             }
-            out.block(&fine, c.at, (d.0, d.1.min(th)), t + k as f32 * 0.16, (dice.f() * 1e6).floor());
+            out.block(&fine, c.at, (d.0, d.1.min(th)), t + k as f32 * 0.16, (dice.f() * 1e6).floor(), size);
         }
     }
     out.mesh()
@@ -391,8 +412,38 @@ struct Sizes([Handle<Mesh>; 2]);
 /// How far down the valley the coarse ones do.
 const TOWNWARD: f32 = 620.0;
 
+/// The front of the flood as pictures of real water, from front_look.py: one
+/// for each moment, going round and round.
+#[derive(Resource, Clone, ExtractResource)]
+#[extract_app(RenderApp)]
+pub struct Front {
+    /// How far each spot stands off a slanted plane.
+    pub shape: Handle<Image>,
+    /// How torn it is, how fast it goes, and whether it's there.
+    pub churn: Handle<Image>,
+}
+const FRONT: [u32; 3] = [320, 160, 96];
+
+impl FromWorld for Front {
+    fn from_world(world: &mut World) -> Self {
+        let mut images = world.resource_mut::<Assets<Image>>();
+        let mut open = |name: &str, format| {
+            let raw = zstd::decode_all(&load::bytes(name)[..]).expect("the front of the flood");
+            let mut im = load::raw(raw, FRONT[0], FRONT[1], FRONT[2], format, 1);
+            im.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+                address_mode_u: ImageAddressMode::Repeat,
+                address_mode_v: ImageAddressMode::ClampToEdge,
+                address_mode_w: ImageAddressMode::Repeat,
+                ..ImageSamplerDescriptor::linear()
+            });
+            images.add(im)
+        };
+        Self { shape: open("bake/front_shape.z", TextureFormat::R16Float), churn: open("bake/front_foam.z", TextureFormat::Rgba8Unorm) }
+    }
+}
+
 pub fn plugin(app: &mut App) {
-    app.add_plugins((MaterialPlugin::<RubbleMaterial>::default(), MaterialPlugin::<TorrentMaterial>::default())).init_resource::<Breach>();
+    app.add_plugins((MaterialPlugin::<RubbleMaterial>::default(), MaterialPlugin::<TorrentMaterial>::default())).init_resource::<Breach>().init_resource::<Front>();
     {
         let mut shaders = app.world_mut().resource_mut::<Assets<Shader>>();
         let _ = shaders.insert(&RUBBLE, shader("rubble.wesl", include_str!("shaders/rubble.wesl")));
@@ -401,15 +452,15 @@ pub fn plugin(app: &mut App) {
     app.add_systems(Startup, build).add_systems(Update, (watch, sizes));
 }
 
-fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut rubble: ResMut<Assets<RubbleMaterial>>, mut torrent: ResMut<Assets<TorrentMaterial>>, mut images: ResMut<Assets<Image>>, maps: Res<Maps>, env: Res<Env>) {
+fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut rubble: ResMut<Assets<RubbleMaterial>>, mut torrent: ResMut<Assets<TorrentMaterial>>, mut images: ResMut<Assets<Image>>, maps: Res<Maps>, env: Res<Env>, front: Res<Front>) {
     let (sky, sun, light) = (maps.sky.clone(), maps.air_sun.clone(), maps.air_light.clone());
-    let r = rubble.add(RubbleMaterial { env: *env, sky: sky.clone(), scan_color: maps.scan_color.clone(), scan_shape: maps.scan_shape.clone(), sun: sun.clone(), light: light.clone(), wall: maps.wall.clone(), wall_light: maps.wall_light.clone() });
+    let r = rubble.add(RubbleMaterial { env: *env, sky: sky.clone(), sun: sun.clone(), light: light.clone(), wall: maps.wall.clone(), wall_light: maps.wall_light.clone(), panel_color: maps.panel_color.clone(), panel_shape: maps.panel_shape.clone() });
     // froth, from tools/bake/foam.py
     const FOAM: usize = 1024;
     let (froth, n) = load::mips(load::bytes("bake/foam.rgba8"), FOAM, FOAM, false);
     let mut foam = load::raw(froth, FOAM as u32, FOAM as u32, 1, TextureFormat::Rgba8Unorm, n);
     foam.sampler = load::sampler(ImageAddressMode::Repeat, ImageAddressMode::Repeat, 8);
-    let t = torrent.add(TorrentMaterial { env: *env, sky, sun, light, foam: images.add(foam) });
+    let t = torrent.add(TorrentMaterial { env: *env, sky, sun, light, foam: images.add(foam), shape: front.shape.clone(), churn: front.churn.clone() });
     let still = || (NoFrustumCulling, NotShadowCaster, NotShadowReceiver, Waits, Visibility::Inherited);
     for m in [blocks(), section()] {
         commands.spawn((Mesh3d(meshes.add(m)), MeshMaterial3d(r.clone()), still()));
@@ -420,9 +471,11 @@ fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut rubble: R
         let sizes = sizes.map(|m| meshes.add(m));
         commands.spawn((Mesh3d(sizes[0].clone()), Sizes(sizes), MeshMaterial3d(t.clone()), still()));
     }
-    // the front: fine at its foot and over its crest, coarser back up the valley
-    let long = |f: f32| if f < 0.55 { f / 0.55 * 58.0 } else if f < 0.80 { 58.0 + (f - 0.55) / 0.25 * 66.0 } else { 124.0 * (640.0f32 / 124.0).powf((f - 0.80) / 0.20) };
-    let front = if crate::PHONE { sheet(420, 150, |x, y| [-300.0 + 600.0 * x, long(y), 2.0]) } else { sheet(1050, 300, |x, y| [-300.0 + 600.0 * x, long(y), 2.0]) };
+    // the front: as fine as it was worked out over its face, and drawn out
+    // further and further back up the valley
+    let long = |f: f32| if f < 0.70 { -8.0 + f / 0.70 * 64.0 } else { 56.0 + 14.0 * ((f - 0.70) / 0.30) + 420.0 * ((f - 0.70f32) / 0.30).powi(3) };
+    let (across, along) = if crate::PHONE { (420, 130) } else { (1240, 230) };
+    let front = sheet(across, along, |x, y| [-300.0 + 600.0 * x, long(y), 2.0]);
     commands.spawn((Mesh3d(meshes.add(front)), MeshMaterial3d(t.clone()), still()));
     commands.insert_resource(Parts { rubble: r, torrent: t });
 }
@@ -497,6 +550,8 @@ mod tests {
         let first = cells.iter().filter_map(|c| c.goes).fold(f32::MAX, f32::min);
         let last = cells.iter().filter_map(|c| c.goes).fold(0.0, f32::max);
         assert!(first < 0.5 && last > 2.5 && last < LAST - 0.5, "from {first} to {last}");
+        // the blocks and the map say the same
+        assert!(cells.iter().filter_map(|c| c.goes).all(|t| (kept(t + 1e-4) - t).abs() < 1e-5 && t <= 254.0 / 255.0 * LAST));
         assert!(cells.iter().filter(|c| c.at.x < -50.0 || c.at.x > 70.0 || c.at.y < 74.0).all(|c| c.goes.is_none()));
     }
 }

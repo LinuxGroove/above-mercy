@@ -133,6 +133,10 @@ pub fn sampler(u: ImageAddressMode, v: ImageAddressMode, aniso: u16) -> ImageSam
 /// A picture of numbers as it is on disk.
 pub fn raw(data: Vec<u8>, w: u32, h: u32, d: u32, format: TextureFormat, mips: u32) -> Image {
     let dim = if d > 1 { TextureDimension::D3 } else { TextureDimension::D2 };
+    // a bake that's grown must not be cut short: what goes round would jump
+    if mips == 1 {
+        assert_eq!(data.len(), (w * h * d * format.block_copy_size(None).unwrap()) as usize, "a bake of {w} by {h} by {d}");
+    }
     let mut im = Image::new_uninit(Extent3d { width: w, height: h, depth_or_array_layers: d }, dim, format, RenderAssetUsages::RENDER_WORLD);
     im.data = Some(data);
     im.texture_descriptor.mip_level_count = mips;
@@ -217,6 +221,44 @@ pub fn scans(size: u32) -> (Image, Image) {
     let m = layers[0].2;
     let of = |pick: fn(&(Vec<u8>, Vec<u8>, u32)) -> &Vec<u8>| stack(layers.iter().map(pick), size, size, m, 8);
     (of(|l| &l.0), of(|l| &l.1))
+}
+
+/// Pictures of the same size, one behind the other.
+pub fn sheets(names: &[String], size: u32) -> Image {
+    let layers: Vec<(Vec<u8>, u32)> = std::thread::scope(|s| {
+        let jobs: Vec<_> = names
+            .iter()
+            .map(|n| {
+                s.spawn(move || {
+                    let im = picture(n);
+                    let im = if im.width() == size { im } else { im.resize_exact(size, size, image::imageops::FilterType::Triangle) };
+                    mips(im.to_rgba8().into_raw(), size as usize, size as usize, false)
+                })
+            })
+            .collect();
+        jobs.into_iter().map(|j| j.join().unwrap()).collect()
+    });
+    let m = layers[0].1;
+    stack(layers.iter().map(|l| &l.0), size, size, m, 4)
+}
+
+/// The rooms behind the town's windows, one to a layer, with how deep each dot
+/// is where a picture keeps what's see-through.
+pub fn rooms(small: bool) -> Image {
+    const HIGH: u32 = 466;
+    let (mut color, mut deep) = (picture("bake/rooms.jpg").to_rgb8(), picture("bake/rooms_deep.png").to_luma8());
+    let count = color.height() / HIGH;
+    let (mut w, mut h) = (color.width(), HIGH);
+    if small {
+        (w, h) = (w / 2, h / 2);
+        color = image::imageops::resize(&color, w, h * count, image::imageops::FilterType::Triangle);
+        deep = image::imageops::resize(&deep, w, h * count, image::imageops::FilterType::Nearest);
+    }
+    let all: Vec<u8> = color.pixels().zip(deep.pixels()).flat_map(|(c, d)| [c.0[0], c.0[1], c.0[2], d.0[0]]).collect();
+    let layers: Vec<(Vec<u8>, u32)> = all.chunks_exact((w * h * 4) as usize).map(|l| mips(l.to_vec(), w as usize, h as usize, false)).collect();
+    let mut im = stack(layers.iter().map(|l| &l.0), w, h, layers[0].1, 1);
+    im.sampler = sampler(ImageAddressMode::ClampToEdge, ImageAddressMode::ClampToEdge, 1);
+    im
 }
 
 /// Pictures of one size as the layers of one.

@@ -122,6 +122,30 @@ def park(spots):
     return out
 
 
+# which room (rooms.py) each sign on Main Street stands over, in the order the
+# shops were put up
+BEHIND = [1, 0, 2, 3, 1, 11, 4, 5, 6, 7, 8, 9, 10, 5, 2, 0, 5, 9]
+
+
+def rooms(objs, kinds, tv, tc, tp, tint):
+    """A pane keeps where it is in its building in place of a color: how far
+    along, how wide the building is, and which room is behind it."""
+    width = {}
+    for base, piece, v, _, _ in objs:
+        if base == "body":
+            width[piece] = v[..., 0].min(), v[..., 0].max()
+    shops = [k for k, sort in enumerate(kinds) if sort == "shop"]
+    pane = tc[:, 6] == 6
+    tint[pane, 1] = 0
+    for k, piece in enumerate(shops):
+        g = pane & (tp == piece)
+        x0, x1 = width[piece]
+        up = np.floor((tv[g, 2] - ground(tv[g, 0]) - 4.26) / 3.6).astype(int) + 1
+        room = np.where(up <= 0, BEHIND[k % len(BEHIND)], 12 + (k * 7 + up * 3 + k // 5) % 4)
+        # kept as roots, which is how colors are written
+        tint[g, :3] = np.stack([(tv[g, 0] - (x0 + x1) / 2) / 16 + 0.5, np.full(g.sum(), (x1 - x0) / 32), room / 255], 1) ** 2
+
+
 def _rows(j):
     return rows(j)
 
@@ -226,10 +250,10 @@ if __name__ == "__main__":
     TP, TF, TC, TUV = [], [], [], []
     at = nval + ntown
     for i, M in stand:
-        t = trees[i][0]
+        t = trees[i][1]
         f = t["f"]
         TP.append(t["p"] @ M[:3, :3].T + M[:3, 3])
-        TC.append(t["c"] * 0.8)
+        TC.append(t["c"] * np.where(t["l"][:, 2:3] > 0.9, [[0.085, 0.15, 0.055]], [[0.10, 0.085, 0.07]]))
         TUV.append(t["l"])
         TF.append(f + at)
         at += len(t["p"])
@@ -256,9 +280,9 @@ if __name__ == "__main__":
     # for the town's own light leaves are let through half the time, by leaving
     # out half the cards
     leaf = np.zeros(len(F2), bool)
-    leaf[ntri[0] + ntri[1] : ntri[0] + ntri[1] + ntri[2]] = TUV[TF[:, 0] - own, 2] > 0.5
+    leaf[ntri[0] + ntri[1] : ntri[0] + ntri[1] + ntri[2]] = TUV[TF[:, 0] - own, 2] > 0.9
     card = np.zeros(len(F2), bool)
-    card[leaf] = np.repeat(rng.random(leaf.sum() // 2 + 1) < 0.55, 1)[(F2[leaf][:, 0] - F2[leaf][:, 0].min()) // 4 % (leaf.sum() // 2 + 1)]
+    card[leaf] = np.repeat(rng.random(leaf.sum() // 2 + 1) < 0.40, 1)[(F2[leaf][:, 0] - F2[leaf][:, 0].min()) // 4 % (leaf.sum() // 2 + 1)]
     F3 = F2[~card]
     L.P, L.N, L.F = P, N, F3
     L.SC = rs.EmbreeScene()
@@ -328,7 +352,9 @@ if __name__ == "__main__":
     write("valley", parts)
     make = np.stack([tc[:, 6], u8(tc[:, 4]), u8(tc[:, 5] / 16), u8(tc[:, 7])], 1)
     # in stretches along the street, so what's out of sight isn't drawn
-    whole = pack(nval, own, inv, tc, tp, make)
+    tint = tc.copy()
+    rooms(objs, kinds, tv, tc, tp, tint)
+    whole = pack(nval, own, inv, tint, tp, make)
     where = np.floor((tv[inv[:, 0], 0] - 860) / 80).clip(0, 7) + 8 * (tv[inv[:, 0], 1] > 0)
     parts = []
     for k in np.unique(where):
@@ -344,7 +370,11 @@ if __name__ == "__main__":
             o["p"] = turn(q["p"])
             o["n"][:, :3] = np.round(turn(q["n"]) * 32767)
             o["c"] = u8(np.concatenate([np.sqrt(q["c"]), q["a"][:, None]], 1))
-            o["l"] = u8(q["l"])
+            # where on its picture in sixteen bits: the low halves go where
+            # what a thing's made of would
+            w = np.round(q["l"][:, :2] % 1.0001 * 65535).astype(np.uint16)
+            o["l"] = np.concatenate([(w >> 8).astype(np.uint8), u8(q["l"][:, 2:])], 1)
+            o["a"][:, :2] = w & 255
             parts.append((o, q["f"]))
     write("trees", parts)
     # how light it is where each stands, halfway up
@@ -389,6 +419,46 @@ if __name__ == "__main__":
                 w = F3[g[h]]
                 got[h] = RAD[w[:, 0]] * (1 - hu[h] - hv[h])[:, None] + RAD[w[:, 1]] * hu[h][:, None] + RAD[w[:, 2]] * hv[h][:, None]
                 f.write(struct.pack("<3f", *(got.mean(0) * np.pi)))
+    # the valley from above, for the river: how high it is and what it looks
+    # like from there (maps.py does the same for the lake)
+    KX, KY = 1024, 640
+    X, Y = np.meshgrid(480 + (np.arange(KX) + 0.5) * 1.25, 400 - (np.arange(KY) + 0.5) * 1.25)
+    o = np.stack([X, Y, 0 * X + 1500], -1).reshape(-1, 3)
+    r = L.cast(o, np.tile([[0, 0, -1.0]], (len(o), 1)), True)
+    w = F3[r["primID"]]
+    q = np.zeros((len(o), 4), np.float16)
+    q[:, :3] = RAD[w[:, 0]] * (1 - r["u"] - r["v"])[:, None] + RAD[w[:, 1]] * r["u"][:, None] + RAD[w[:, 2]] * r["v"][:, None]
+    q[:, 3] = np.where(r["primID"] >= 0, 1500 - r["tfar"], -50)
+    q.reshape(KY, KX, 4).astype("<f2").tofile(OUT + "/valley_above.rgba16f")
+    said("from above", q[:, :3].mean(0))
+    # the light in the air down Main Street, for whoever runs through it: from
+    # six sides, every four metres along, three across and at two heights; and
+    # last on the hillside where some end up
+    def around(p, n=256, seed=5):
+        rng = np.random.default_rng(seed)
+        d = rng.normal(0, 1, (len(p) * n, 3))
+        d /= np.linalg.norm(d, axis=1, keepdims=True)
+        g, hu, hv = L.cast(np.repeat(p, n, 0), d)
+        got = np.zeros((len(d), 3))
+        got[g < 0] = L.sky(d[g < 0])
+        h = g >= 0
+        w = F3[g[h]]
+        got[h] = RAD[w[:, 0]] * (1 - hu[h] - hv[h])[:, None] + RAD[w[:, 1]] * hu[h][:, None] + RAD[w[:, 2]] * hv[h][:, None]
+        k = np.clip(d @ faces.T, 0, None).reshape(len(p), n, 6)
+        return np.einsum("pnf,pnc->pfc", k, got.reshape(len(p), n, 3)) / k.sum(1)[..., None] * np.pi
+
+    along, over, high = np.arange(880, 1337, 4.0), np.arange(-12, 12.1, 3), (0.35, 1.7)
+    X, Z, Y = np.meshgrid(along, over, high, indexing="ij")
+    p = np.stack([X, YM - Z, ground(X) + 0.1 + Y], -1).reshape(-1, 3)
+    street = around(p).reshape(len(along), len(over), 2, 6, 3)
+    hill_ = np.array([[1256, -378 + a, 85.6 + b] for a in (-3, 0, 3) for b in (0, 1)], float)
+    hill_ = around(hill_, 2048).mean(0)
+    street = np.concatenate([street, np.broadcast_to(hill_[None, None, None], (2,) + street.shape[1:])])
+    # across, then side and height, then along
+    street = street.transpose(1, 3, 2, 0, 4).reshape(len(over), 12, len(along) + 2, 3)
+    street = np.concatenate([street, np.ones(street.shape[:3] + (1,))], -1)
+    print("air down the street", street.shape, street[..., :3].mean((0, 2)).round(2), "hill", hill_.round(2))
+    street.astype("<f2").tofile(OUT + "/street_air.rgba16f")
     # what each piece is and where, for the water to take
     sorts = {"ground": 0, "shop": 1, "house": 2, "vehicles": 3, "street": 4, "landmark": 5}
     with open(OUT + "/pieces.bin", "wb") as f:
@@ -470,7 +540,7 @@ if __name__ == "__main__":
                 break
             w = TUV[F2[g[hit]] - own]
             q = w[:, 0, :2] * (1 - r["u"][hit] - r["v"][hit])[:, None] + w[:, 1, :2] * r["u"][hit][:, None] + w[:, 2, :2] * r["v"][hit][:, None]
-            i = (q[:, 1] * 256).clip(0, 255).astype(int), (q[:, 0] * 1024).clip(0, 1023).astype(int)
+            i = (q[:, 1] * al_.shape[0]).clip(0, al_.shape[0] - 1).astype(int), (q[:, 0] * al_.shape[1]).clip(0, al_.shape[1] - 1).astype(int)
             miss = al_[i] < 110
             live = live[hit][miss]
             far[live] += 0.004

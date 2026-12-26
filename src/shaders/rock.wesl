@@ -114,6 +114,9 @@ fn blocks(p: vec3<f32>) -> vec4<f32> {
 fn fragment(i: Out) -> @location(0) vec4<f32> {
     let ng = normalize(i.n.xyz);
     let p = i.p;
+    // nothing shows through the water left standing over the town (`low` in
+    // flood.wesl)
+    if env.broke.x > 110.0 && p.x > 500.0 && p.y < -0.004 * p.x + 4.2 { discard; }
     var moves = 0.0;
     let ring = length(vec2(260.0 - p.x, p.z));
     if env.broke.x >= 0.0 && ring > 238.0 && ring < 264.0 {
