@@ -170,7 +170,7 @@ struct RubbleMaterial {
 }
 
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
-struct TorrentMaterial {
+pub struct TorrentMaterial {
     #[uniform(0)]
     env: Env,
     #[texture(1)]

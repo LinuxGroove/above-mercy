@@ -197,6 +197,22 @@ pub fn run() {
     if bench.is_some() {
         app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin).add_systems(Update, time_it);
     }
+    // to find out what costs what: --without=town,trees,cars,cliffs,rock,flood
+    if let Some(names) = opt("without") {
+        let without = |n: &str| names.split(',').any(|m| m == n);
+        let on = |yes: bool| move || yes;
+        app.add_systems(
+            Update,
+            (
+                leave_out::<town::TownMaterial>.run_if(on(without("town"))),
+                leave_out::<town::TreeMaterial>.run_if(on(without("trees"))),
+                leave_out::<cars::CarMaterial>.run_if(on(without("cars"))),
+                leave_out::<cliffs::CliffMaterial>.run_if(on(without("cliffs"))),
+                leave_out::<look::RockMaterial>.run_if(on(without("rock"))),
+                leave_out::<breach::TorrentMaterial>.run_if(on(without("flood"))),
+            ),
+        );
+    }
     if hud {
         app.add_plugins((hud::plugin, pause::plugin));
         // --paused, to take a picture of that page
@@ -281,6 +297,13 @@ fn play(time: Res<Time>, asked: Res<Asked>, film: Option<Res<film::Film>>, story
     while *left >= 1.0 / 60.0 {
         wall.step(1.0 / 60.0);
         *left -= 1.0 / 60.0;
+    }
+}
+
+/// Takes away everything drawn with one material.
+fn leave_out<M: Material>(mut commands: Commands, drawn: Query<Entity, (With<MeshMaterial3d<M>>, With<Mesh3d>)>) {
+    for e in &drawn {
+        commands.entity(e).remove::<Mesh3d>();
     }
 }
 
