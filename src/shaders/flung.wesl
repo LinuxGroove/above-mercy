@@ -118,6 +118,8 @@ fn vertex(v: In) -> Out {
     o.much = vec4(much, age, dice, p.y - floor_);
     let at = vec3(c.x, max(c.y, floor_ + 0.3), c.z);
     o.light = (air_from(at, 0.0) + air_from(at, 1.0) + air_from(at, 2.0) * 1.5 + air_from(at, 3.0) * 0.5 + air_from(at, 4.0) + air_from(at, 5.0)) / 6.0;
+    // what's bounced about inside a puff isn't the sky's blue any more
+    if kind <= DUST { o.light = mix(o.light, dot(o.light, vec3(0.30, 0.55, 0.15)) * vec3(1.08, 1.0, 0.88), 0.7); }
     o.sun = sunlit(at, vec3(0.0, 1.0, 0.0), 0.05);
     o.clip = view.clip_from_world * vec4(p, 1.0);
     // rubber lies on the road, not in it

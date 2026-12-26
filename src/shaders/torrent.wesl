@@ -315,10 +315,14 @@ fn front_look(i: Out, eye: vec3<f32>) -> vec4<f32> {
     s.p = p;
     s.ng = ng;
     s.n = normalize(ng - (tu * lean.x + tv * lean.y) * mix(0.26, 0.62, white));
+    // a wave seen along its own back shows a thousand small ones, never a
+    // mirror's edge
+    let vv = normalize(eye - p);
+    s.n = normalize(s.n + vv * max(0.27 - dot(s.n, vv), 0.0));
     // thick with the valley's own earth: what's whipped up is paler, never white
     s.albedo = mix(vec3(0.092, 0.075, 0.056), vec3(0.62, 0.575, 0.51), white);
     s.albedo *= mix(0.75, 1.15, saturate(noise2(q * 0.06 + 3.0).x + 0.5));
-    s.rough = mix(0.22, 0.80, white);
+    s.rough = mix(0.30, 0.80, white);
     s.metal = 0.0;
     let at = outside(env, p);
     let g = (at - env.grid.xyz) / env.grid.w / env.cells.xyz;
