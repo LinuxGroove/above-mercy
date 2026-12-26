@@ -83,7 +83,7 @@ fn stood(id: u32, sort: i32) -> bool {
 // how high the water stands is a little different from place to place
 fn swells(t: f32, z: f32) -> f32 {
     let f = fallen(t);
-    return f + 0.34 * f * f * noise2(vec2(z / 61.0, t * 0.09 + 7.0)).x;
+    return f + f * f * (0.13 * noise2(vec2(z / 61.0, t * 0.09 + 7.0)).x + 0.15 * noise2(vec2(z / 23.0, t * 0.35)).x + 0.08 * noise2(vec2(z / 7.0 + 3.0, t * 0.7)).x);
 }
 // a spot on the front, from how far up the slanted plane it is and how far off
 fn front_at(t: f32, mid: f32, z: f32, a: f32, h: f32) -> vec3<f32> {
@@ -118,9 +118,12 @@ fn flood_mist(p: vec3<f32>, sun: vec3<f32>) -> vec2<f32> {
     let back = max(-u - 10.0, 0.0);
     let rise = 5.0 + 17.0 * tall + 8.0 * (1.0 - exp(-back / 60.0));
     let d = 0.036 * (0.12 + 1.15 * tall) * exp(-max(h, 0.0) / rise) * (1.0 - smoothstep(2.0, 24.0 + 14.0 * tall, u)) * exp(-back / 80.0) * smoothstep(7.0, 14.0, t) * (1.0 - 0.75 * smoothstep(60.0, 100.0, t));
+    // and torn off its top, low and thick there, trailing behind
+    let top = (u + 24.0) / 13.0;
+    let spume = 0.075 * exp(-top * top) * exp(-max(h, 0.0) / 5.0) * tall * (1.0 - smoothstep(50.0, 60.0, t)) * smoothstep(12.0, 18.0, t);
     // brick and plaster dust where it goes through the shops
     let row = (abs(p.z + 96.0) - 24.0) / 17.0;
     let shops = exp(-row * row) * smoothstep(850.0, 890.0, p.x) * smoothstep(30.0, 8.0, u) * smoothstep(-34.0, -6.0, u);
     let puff = 0.034 * shops * exp(-max(p.y - 9.0, 0.0) / 9.0) * (0.12 + 1.6 * tall);
-    return vec2(d + puff, (d * rise + puff * 9.0) / max(sun.y, 0.2) * 0.8);
+    return vec2(d + spume + puff, (d * rise + spume * 5.0 + puff * 9.0) / max(sun.y, 0.2) * 0.8);
 }

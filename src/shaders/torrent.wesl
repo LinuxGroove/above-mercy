@@ -303,11 +303,14 @@ fn front_look(i: Out, eye: vec3<f32>) -> vec4<f32> {
     if dot(ng, eye - p) < 0.0 { ng = -ng; }
     let more = f1.much * 0.5 + f2.much * 0.34 + f3.x * 0.16;
     let high = f1.high * 0.4 + f2.high * 0.38 + f3.w * 0.22;
-    // torn white where it's been knocked about, and streaks of old foam drawn
-    // out on what's smooth
-    let face = 1.0 - smoothstep(3.0, 30.0, a);
-    let k = i.q.z * 1.1 - 0.30 + 0.42 * face + (more - 0.42) * 1.7;
-    let white = smoothstep(-0.15, 0.95, k);
+    // white where it's been knocked about: it boils at its foot and breaks
+    // along its top, and is dark as the ground it has torn up between the two,
+    // with froth sliding down it in long threads
+    let face = 1.0 - smoothstep(1.0, 17.0, a + 9.0 * edge);
+    let top = smoothstep(26.0, 36.0, a + 7.0 * edge) * (1.0 - run);
+    let thread = noise2(vec2(z / 1.7 + bend.x, (a + env.broke.x * 5.0) / 15.0)).x + 0.6 * noise2(vec2(z / 0.7, (a + env.broke.x * 6.0) / 7.0)).x;
+    let k = i.q.z * 0.95 - 0.42 + 0.62 * face + 0.42 * top + (more - 0.42) * 1.5 + 0.42 * thread * (1.0 - face) * (1.0 - run);
+    let white = smoothstep(-0.05, 0.85, k);
     let up = select(vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), abs(ng.y) > 0.75);
     let tu = normalize(cross(up, ng));
     let tv = cross(ng, tu);
@@ -321,7 +324,7 @@ fn front_look(i: Out, eye: vec3<f32>) -> vec4<f32> {
     let vv = normalize(eye - p);
     s.n = normalize(s.n + vv * max(0.27 - dot(s.n, vv), 0.0));
     // thick with the valley's own earth: what's whipped up is paler, never white
-    s.albedo = mix(vec3(0.092, 0.075, 0.056), vec3(0.62, 0.575, 0.51), white);
+    s.albedo = mix(vec3(0.066, 0.050, 0.035), vec3(0.66, 0.615, 0.55), white);
     s.albedo *= mix(0.75, 1.15, saturate(noise2(q * 0.06 + 3.0).x + 0.5));
     s.rough = mix(0.42, 0.80, white);
     s.metal = 0.0;

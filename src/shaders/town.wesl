@@ -413,14 +413,17 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
         c = mix(c, vec3(0.52, 0.34, 0.05) * (0.75 + 0.4 * g.x), paint * 0.80);
         // still wet from the night: damp first, then a film, then water
         // standing in the low places with the stones coming through its edge
-        let low_ = fbm(vec3(uv.x * 0.16, 7.0, uv.y * 0.22)) + 0.035 * (fbm(vec3(uv * 1.7, 3.0)) - 0.5) + 0.04 * smoothstep(3.0, 6.0, y) - 0.012 * tires;
+        let low_ = fbm(vec3(uv.x * 0.16, 7.0, uv.y * 0.22)) + 0.075 * (fbm(vec3(uv * 0.75, 13.0)) - 0.5) + 0.050 * (fbm(vec3(uv * 2.1, 3.0)) - 0.5) + 0.07 * smoothstep(2.4, 6.0, y) - 0.030 * smoothstep(2.0, 0.3, y) - 0.012 * tires;
         let damp = smoothstep(0.46, 0.565, low_ + 0.05 * (fbm(vec3(uv * 5.0, 3.0)) - 0.5));
         // water stands level, so where it's shallow only the stones show
-        let wet = smoothstep(-0.003, 0.004, low_ - 0.572 - 0.020 * (g.x - 0.45));
+        let wet = smoothstep(-0.004, 0.016, low_ - 0.596 - 0.034 * (g.x - 0.45));
         c *= mix(1.0, 0.42, damp);
         let l = lean(uv / 0.8, 5);
         n = normalize(ng + vec3(l.x, 0.0, -l.y) * 0.45 * (1.0 - 0.6 * damp) * (1.0 - wet * 0.985));
-        s.rough = mix(mix(0.78, 0.40, damp), 0.045, wet);
+        // feet and wheels, and the ground itself, keep it trembling
+        let tr = noise2(uv * 5.5 + env.sun.w * vec2(0.9, 1.3)).yz + noise2(uv.yx * 9.0 - env.sun.w * 1.7).yz * 0.7;
+        n = normalize(n + vec3(tr.x, 0.0, tr.y) * 0.012 * wet * (1.0 - smoothstep(0.03, 0.12, px)) * step(20.0, env.broke.x));
+        s.rough = mix(mix(0.78, 0.40, damp), 0.055, wet);
     } else if kind == 10 {
         let uv = p.xz;
         let a = scan(uv / 5.0, 3);

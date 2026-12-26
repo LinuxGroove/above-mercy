@@ -33,6 +33,9 @@ fn fragment(i: In) -> @location(0) vec4<f32> {
     // a little cooler with it: there's more sky in that light than sun
     let open = exp2(g.look.w) * mix(vec3(1.0), vec3(0.965, 1.0, 1.05), saturate(g.look.w));
     c = max(c * open * g.gain.rgb * (1.0 - g.look.x * r), vec3(0.0));
+    // and a harder light than the canyon's, so what the sun's on stands out
+    let l = max(dot(c, vec3(0.25, 0.65, 0.10)), 1e-5);
+    c *= pow(l / 0.18, 0.13 * saturate(g.look.w)) * exp2(0.10 * saturate(g.look.w));
     let n = 48.0;
     let s = (log2(max(c, vec3(1e-9)) / 0.18) + 12.0) / 20.0;
     var o = textureSampleLevel(cube, smp, saturate(s) * (n - 1.0) / n + 0.5 / n, 0.0).rgb;
