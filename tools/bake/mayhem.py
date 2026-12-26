@@ -45,12 +45,18 @@ def swell(x, y):
     return (a + (b - a) * u) * (1 - v) + (c + (dd - c) * u) * v
 
 
+def foot(z):
+    f = np.abs(z + 96 - np.round((z + 96) / 128) * 128)
+    k = lambda a, b: (lambda q: q * q * (3 - 2 * q))(np.clip((f - a) / (b - a), 0, 1))
+    return 3.8 - 12.3 * k(5, 14) * k(33, 26) - 3 * k(42, 60)
+
+
 def reaches(x, z):
     """When the water gets to a place in town, as the game has places."""
     k = np.clip((x - 600) / 250, 0, 1)
     k = k * k * (3 - 2 * k)
-    a, b = (z + 96 * k) / 210, (z + 96) / 9
-    off = swell(z / 70, x / 160) * 34 + swell(z / 24, x / 60) * 9 - a * a * 46 + 9 * k * np.exp(-b * b)
+    a = (z + 96 * k) / 210
+    off = swell(z / 70, x / 160) * 34 + swell(z / 24, x / 60) * 9 - a * a * 46 + foot(z)
     return 21.25 + (x - off - 700) / 24
 
 
@@ -93,6 +99,13 @@ def box_far(p, at, yaw, half):
     n = np.where(e.max(-1, keepdims=True) > 0, o, (e >= e.max(-1, keepdims=True)) * 1.0) * np.sign(q)
     n /= np.linalg.norm(n, axis=-1, keepdims=True) + 1e-9
     return far, np.stack([n[..., 0] * c - n[..., 1] * s, n[..., 0] * s + n[..., 1] * c], -1)
+
+
+# where the game watches some of it from (story.rs's Run), in seconds since the
+# break: people part round it rather than fill the picture
+def eye(t):
+    k = np.clip((t - 33.4) / 7.0, 0, 1)
+    return np.array([198 + 7 * k, 1.2 - 1.0 * k]), 32.0 < t < 40.6
 
 
 def crowd(moves, cars, blocks, trees, seed=4, many=440):
@@ -159,6 +172,11 @@ def crowd(moves, cars, blocks, trees, seed=4, many=440):
             a += (way * (np.clip(.95 - far, 0, 1.2) * 16)[..., None]).sum(1)
             toward = (solid[None, :, 0] - p[:, None, 0] > 0) & (solid[None, :, 0] - solid[None, :, 3] - p[:, None, 0] < 3) & (np.abs(p[:, None, 1] - solid[None, :, 1]) < solid[None, :, 4] + .45)
             a[:, 1] += np.clip((np.where(p[:, None, 1] >= solid[None, :, 1], 1, -1) * toward).sum(1), -1, 1) * 7
+            at, there = eye(t)
+            if there:
+                o = p - at
+                close = np.clip(1 - np.maximum(-o[:, 0] - 5, 0) / 9, 0, 1) * (o[:, 0] < 1.5) * np.clip((2.3 - np.abs(o[:, 1])) / 1.2, 0, 1)
+                a[:, 1] += np.where(o[:, 1] >= 0, 1, -1) * close * 14
             # cars, where they are and where they're about to be
             for ahead_, k in ((0, 26), (.45, 20), (.9, 13), (1.4, 8)):
                 moving = np.hypot(*cv.T) > .7
@@ -349,52 +367,39 @@ def flung(cars, given):
     return np.array(out, np.float32)
 
 
-# those who got up the hillside in time: who, what they're doing, and how far
-# right of the middle of the picture and how far off they are
-# where the last shot looks from, and toward: over the edge of a shoulder of
-# the hill, with the valley below. Then who, doing what, how far to the right
-# and how far on, and how far round from facing the valley.
-EYE, TO = (1269.0, 389.0), (1200.0, 100.0)
+# those who got up on the tall roofs, and stand looking up the valley at what's
+# left: who, doing what, where, and how far they're turned from straight at it
 WATCH = [
-    ("mei", "cries", 0.2, 10.6, -12), ("dom", "waits", 0.85, 10.9, -50), ("nora", "shaken", 3.0, 12.4, 14), ("ana", "stares", 3.75, 12.9, -10),
-    ("walt", "waits", 5.4, 11.8, -16), ("ruth", "waits", 6.1, 12.0, -30), ("ray", "stares", 1.9, 15.4, 6), ("tess", "waits", 4.8, 16.2, -8),
-    ("amos", "waits", -2.0, 14.8, 10), ("hal", "waits", -3.1, 15.6, 24), ("tess", "waits", 8.9, 14.3, -22), ("hal", "waits", 9.6, 14.9, -14),
-    ("gus", "stares", 7.4, 17.2, -4), ("amos", "waits", -0.3, 18.4, -20),
+    ("mei", "cries", 1246.9, -110.4, 25), ("dom", "waits", 1246.4, -111.05, -20), ("nora", "shaken", 1242.9, -108.2, 5), ("ana", "stares", 1243.0, -109.2, -4),
+    ("walt", "waits", 1242.7, -111.6, 6), ("ruth", "waits", 1243.0, -112.35, 16), ("ray", "stares", 1242.6, -114.2, 8), ("tess", "waits", 1244.8, -116.0, 20),
+    ("amos", "waits", 1242.9, -107.2, -14), ("hal", "waits", 1243.4, -118.4, 12), ("gus", "stares", 1242.8, -119.8, 2),
+    ("tess", "waits", 1219.6, -107.2, -10), ("hal", "waits", 1219.8, -108.3, 5), ("amos", "stares", 1220.2, -111.4, 0), ("nora", "waits", 1222.6, -109.0, 170), ("dom", "stares", 1223.4, -107.4, 150),
+    ("walt", "stares", 1186.4, -107.4, 160), ("ana", "stares", 1187.6, -108.6, 150), ("gus", "waits", 1192.4, -107.4, 170), ("ray", "waits", 1176.6, -108.8, 20),
 ]
 
 
 def watchers(moves, bake):
     from embreex import mesh_construction, rtcore_scene
-    tris = []
-    for n in ("valley", "far", "mid"):
-        for p in triangles(f"{bake}/{n}.mesh"):
-            c = p.reshape(-1, 3)
-            if np.abs(c[:, 0] - EYE[0]).min() < 60 and np.abs(c[:, 2] - EYE[1]).min() < 60:
-                tris.append(p)
+    tris = [p for p in triangles(f"{bake}/town.mesh")]
     s = rtcore_scene.EmbreeScene()
     mesh_construction.TriangleMesh(s, np.concatenate(tris).astype(np.float32))
 
     def high(x, z):
-        r = s.run(np.array([[x, 400, z]], np.float32), np.array([[0, -1, 0]], np.float32), output=1)
-        return 400 - float(r["tfar"][0])
+        r = s.run(np.array([[x, 60, z]], np.float32), np.array([[0, -1, 0]], np.float32), output=1)
+        return 60 - float(r["tfar"][0])
 
-    d = np.array(TO) - EYE
-    d /= np.linalg.norm(d)
-    right = np.array([-d[1], d[0]])
     names = [l["name"] for l in LOOKS]
     out = []
-    for who, what, r, a, turn in WATCH:
-        x, z = np.array(EYE) + d * a + right * r
+    for who, what, x, z, turn in WATCH:
         k, c = names.index(who), NAMES.index(what)
         if not moves.table[k, c, 1]:
             c = next(NAMES.index(w) for w in ("stares", "waits", "shaken") if moves.table[k, NAMES.index(w), 1])
         row, n = moves.table[k, c]
-        # facing the valley
-        e = 0.35
-        lean = [(high(x + e, z) - high(x - e, z)) / (2 * e), (high(x, z + e) - high(x, z - e)) / (2 * e)]
-        out.append((k, row, n, x, high(x, z), z, np.arctan2(d[0], d[1]) + np.radians(turn), *np.clip(lean, -.7, .7)))
-        print(who, np.round(out[-1], 1))
-    print("where they stand and the camera's ground", high(*EYE))
+        way = moves.hips(k, c)[1]
+        way = np.arctan2(np.sin(way).mean(), np.cos(way).mean())
+        around = [high(x + i, z + j) for i in (-.4, 0, .4) for j in (-.4, 0, .4)]
+        out.append((k, row, n, x, high(x, z), z, -np.pi / 2 + np.radians(turn) - way, 0, 0))
+        print(who, np.round(out[-1][3:7], 1), "" if max(around) - min(around) < .2 else f"NOT CLEAR {np.round(around, 1)}")
     return np.array(out, np.float32)
 
 

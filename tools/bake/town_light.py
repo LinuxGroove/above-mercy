@@ -122,6 +122,30 @@ def park(spots):
     return out
 
 
+# which room (rooms.py) each sign on Main Street stands over, in the order the
+# shops were put up
+BEHIND = [1, 0, 2, 3, 1, 11, 4, 5, 6, 7, 8, 9, 10, 5, 2, 0, 5, 9]
+
+
+def rooms(objs, kinds, tv, tc, tp, tint):
+    """A pane keeps where it is in its building in place of a color: how far
+    along, how wide the building is, and which room is behind it."""
+    width = {}
+    for base, piece, v, _, _ in objs:
+        if base == "body":
+            width[piece] = v[..., 0].min(), v[..., 0].max()
+    shops = [k for k, sort in enumerate(kinds) if sort == "shop"]
+    pane = tc[:, 6] == 6
+    tint[pane, 1] = 0
+    for k, piece in enumerate(shops):
+        g = pane & (tp == piece)
+        x0, x1 = width[piece]
+        up = np.floor((tv[g, 2] - ground(tv[g, 0]) - 4.26) / 3.6).astype(int) + 1
+        room = np.where(up <= 0, BEHIND[k % len(BEHIND)], 12 + (k * 7 + up * 3 + k // 5) % 4)
+        # kept as roots, which is how colors are written
+        tint[g, :3] = np.stack([(tv[g, 0] - (x0 + x1) / 2) / 16 + 0.5, np.full(g.sum(), (x1 - x0) / 32), room / 255], 1) ** 2
+
+
 def _rows(j):
     return rows(j)
 
@@ -328,7 +352,9 @@ if __name__ == "__main__":
     write("valley", parts)
     make = np.stack([tc[:, 6], u8(tc[:, 4]), u8(tc[:, 5] / 16), u8(tc[:, 7])], 1)
     # in stretches along the street, so what's out of sight isn't drawn
-    whole = pack(nval, own, inv, tc, tp, make)
+    tint = tc.copy()
+    rooms(objs, kinds, tv, tc, tp, tint)
+    whole = pack(nval, own, inv, tint, tp, make)
     where = np.floor((tv[inv[:, 0], 0] - 860) / 80).clip(0, 7) + 8 * (tv[inv[:, 0], 1] > 0)
     parts = []
     for k in np.unique(where):
@@ -393,6 +419,18 @@ if __name__ == "__main__":
                 w = F3[g[h]]
                 got[h] = RAD[w[:, 0]] * (1 - hu[h] - hv[h])[:, None] + RAD[w[:, 1]] * hu[h][:, None] + RAD[w[:, 2]] * hv[h][:, None]
                 f.write(struct.pack("<3f", *(got.mean(0) * np.pi)))
+    # the valley from above, for the river: how high it is and what it looks
+    # like from there (maps.py does the same for the lake)
+    KX, KY = 1024, 640
+    X, Y = np.meshgrid(480 + (np.arange(KX) + 0.5) * 1.25, 400 - (np.arange(KY) + 0.5) * 1.25)
+    o = np.stack([X, Y, 0 * X + 1500], -1).reshape(-1, 3)
+    r = L.cast(o, np.tile([[0, 0, -1.0]], (len(o), 1)), True)
+    w = F3[r["primID"]]
+    q = np.zeros((len(o), 4), np.float16)
+    q[:, :3] = RAD[w[:, 0]] * (1 - r["u"] - r["v"])[:, None] + RAD[w[:, 1]] * r["u"][:, None] + RAD[w[:, 2]] * r["v"][:, None]
+    q[:, 3] = np.where(r["primID"] >= 0, 1500 - r["tfar"], -50)
+    q.reshape(KY, KX, 4).astype("<f2").tofile(OUT + "/valley_above.rgba16f")
+    said("from above", q[:, :3].mean(0))
     # the light in the air down Main Street, for whoever runs through it: from
     # six sides, every four metres along, three across and at two heights; and
     # last on the hillside where some end up

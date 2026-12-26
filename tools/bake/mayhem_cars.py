@@ -236,7 +236,7 @@ def street_things(bake, work):
         if -9.8 < z0 and z1 < 9.8 and x1 - x0 < 5:
             out.append(((x0 + x1) / 2, -(z0 + z1) / 2, x1 - x0, z1 - z0))
     _, _, stand, _ = pickle.load(open(work + "/town.pkl", "rb"))
-    t = np.array([M[:3, 3] for _, M in stand])
+    t = np.array([M[:3, 3] for kind, M in stand if kind < 4])
     return out, [(a[0], a[1] - 96) for a in t if abs(a[1] - 96) < 11 and a[0] < 1330]
 
 

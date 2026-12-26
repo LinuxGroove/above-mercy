@@ -13,6 +13,9 @@ struct Taken {
 };
 const LOST = vec3(0.0, -400.0, 0.0);
 
+fn gauss(s: ptr<function, u32>) -> f32 {
+    return (rnd(s) + rnd(s) + rnd(s) + rnd(s) - 2.0) * 1.7;
+}
 struct Afloat {
     p: vec3<f32>,
     // which way the water faces
@@ -33,12 +36,37 @@ fn afloat(t: f32, z: f32, a: f32, size: f32) -> Afloat {
     return Afloat(front_at(t, front_x(t), z, a, (u + d + l + r) * 0.25), n);
 }
 
+// when it has all gone by: what still floats lies in rafts that go slowly down
+// the valley, and turns a little as it goes
+fn adrift(p: vec3<f32>, n: vec3<f32>, c: vec3<f32>, id: u32, deep: f32, tip: f32) -> Taken {
+    var s = pcg(id * 9973u + 17u);
+    let raft = floor(rnd(&s) * 64.0);
+    let h = hash2(vec2(raft, 5.0));
+    let k = hash2(vec2(raft, 9.0));
+    let t = env.broke.x;
+    let x = 880.0 + fract(h.x + (t - 150.0) * (1.3 + 0.8 * k.x) / 400.0) * 400.0 + gauss(&s) * (5.0 + 9.0 * abs(k.y)) * (1.0 + 3.0 * step(0.75, fract(f32(id) * 0.37)));
+    let z = mix(-290.0, 190.0, fract(h.y + 0.13 * raft)) + gauss(&s) * (2.0 + 2.5 * abs(k.x)) * (1.0 + 5.0 * step(0.75, fract(f32(id) * 0.37)));
+    let y = low(x) + 19.5 * fallen(t) + deep + 0.05 * sin(t * 0.9 + 9.0 * rnd(&s));
+    let axis = normalize(vec3(rnd(&s) - 0.5, 0.15, rnd(&s) - 0.5));
+    let yaw = rnd(&s) * 6.28 + 0.12 * sin(t * 0.11 + 6.0 * rnd(&s));
+    let up = vec3(0.0, 1.0, 0.0);
+    let over_ = tip + 0.05 * sin(t * 0.7 + 6.0 * rnd(&s));
+    return Taken(vec3(x, y, z) + turned(turned(p - c, axis, over_), up, yaw), turned(turned(n, axis, over_), up, yaw), 0.6, 0.0);
+}
+
 // something loose: knocked over, picked up, and rolled about low in the water
 // while the front goes on over it. `long` things lie down in it.
 fn carried(p: vec3<f32>, n: vec3<f32>, c: vec3<f32>, id: u32, long: f32) -> Taken {
     let t = env.broke.x;
     let a = t - reaches(c.x - 2.0, c.z);
     if a <= 0.0 { return Taken(p, n, 0.0, 0.0); }
+    if t > 60.0 {
+        // some trees hold, some float, and the cars lie on the bottom but a few
+        let k = f32(pcg(id * 31u + 5u) & 1023u) / 1024.0;
+        if long > 1.45 && k < 0.42 { return Taken(p, n, 0.35, 0.0); }
+        if k > select(0.80, 0.55, long > 1.2) { return adrift(p, n, c, id, select(0.0, -0.9, long > 1.2), select(0.25, 1.45, long > 1.2)); }
+        return Taken(LOST, n, 1.0, 0.0);
+    }
     if a > 9.0 { return Taken(LOST, n, 1.0, 0.0); }
     var s = pcg(id * 7919u + 11u);
     // shoved along first, then the water gets under it and past it

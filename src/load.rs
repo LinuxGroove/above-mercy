@@ -238,6 +238,25 @@ pub fn sheets(names: &[String], size: u32) -> Image {
     stack(layers.iter().map(|l| &l.0), size, size, m, 4)
 }
 
+/// The rooms behind the town's windows, one to a layer, with how deep each dot
+/// is where a picture keeps what's see-through.
+pub fn rooms(small: bool) -> Image {
+    const HIGH: u32 = 466;
+    let (mut color, mut deep) = (picture("bake/rooms.jpg").to_rgb8(), picture("bake/rooms_deep.png").to_luma8());
+    let count = color.height() / HIGH;
+    let (mut w, mut h) = (color.width(), HIGH);
+    if small {
+        (w, h) = (w / 2, h / 2);
+        color = image::imageops::resize(&color, w, h * count, image::imageops::FilterType::Triangle);
+        deep = image::imageops::resize(&deep, w, h * count, image::imageops::FilterType::Nearest);
+    }
+    let all: Vec<u8> = color.pixels().zip(deep.pixels()).flat_map(|(c, d)| [c.0[0], c.0[1], c.0[2], d.0[0]]).collect();
+    let layers: Vec<(Vec<u8>, u32)> = all.chunks_exact((w * h * 4) as usize).map(|l| mips(l.to_vec(), w as usize, h as usize, false)).collect();
+    let mut im = stack(layers.iter().map(|l| &l.0), w, h, layers[0].1, 1);
+    im.sampler = sampler(ImageAddressMode::ClampToEdge, ImageAddressMode::ClampToEdge, 1);
+    im
+}
+
 /// Pictures of one size as the layers of one.
 fn stack<'a>(layers: impl ExactSizeIterator<Item = &'a Vec<u8>>, w: u32, h: u32, mips: u32, aniso: u16) -> Image {
     let n = layers.len() as u32;

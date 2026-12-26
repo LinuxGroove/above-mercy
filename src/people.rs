@@ -153,7 +153,7 @@ enum Sort {
     /// In the street: which of them, and how early they're left out when
     /// fewer stayed.
     Runs(usize, u32),
-    /// Up the hill.
+    /// Up on a roof.
     Watches,
     /// At the wheel of this car.
     Drives(usize),

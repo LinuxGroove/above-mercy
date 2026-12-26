@@ -24,7 +24,7 @@ const FRONT_UP = vec2(-0.60182, 0.79864);
 const FRONT_WIDE = 128.0;
 const FRONT_FROM = -8.0;
 const FRONT_TALL = 64.0;
-const FRONT_LONG = 2.86;
+const FRONT_LONG = 2.53;
 // smooth noise from whole numbers, the same on every graphics card and in
 // tools/bake/mayhem.py, which has to know who the water has reached
 fn die(i: vec2<i32>) -> vec2<f32> {
@@ -53,7 +53,7 @@ fn front_free(x: f32, z: f32) -> f32 {
 // moment by the shops on either side
 fn foot(z: f32) -> f32 {
     let far = abs(z + 96.0 - round((z + 96.0) / FRONT_WIDE) * FRONT_WIDE);
-    return mix(0.7, -18.0, smoothstep(8.0, 15.0, far) * smoothstep(40.0, 27.0, far)) + 0.25 * max(far - 42.0, 0.0);
+    return mix(3.8, -8.5, smoothstep(5.0, 14.0, far) * smoothstep(33.0, 26.0, far)) - 3.0 * smoothstep(42.0, 60.0, far);
 }
 fn front_off(x: f32, z: f32) -> f32 {
     return front_free(x, z) + foot(z);
@@ -65,9 +65,25 @@ fn reaches(x: f32, z: f32) -> f32 {
 fn low(x: f32) -> f32 {
     return -0.004 * x - 0.6;
 }
+// once the lake has mostly gone by, the water goes down and leaves what stood
+fn fallen(t: f32) -> f32 {
+    return 1.0 - 0.73 * smoothstep(55.0, 110.0, t);
+}
+// what's still standing then: about half the brick, and some of the rest,
+// washed off its footings
+fn stood(id: u32, sort: i32) -> bool {
+    if env.broke.x < 60.0 { return false; }
+    var s = pcg(id * 48271u + 3u);
+    let k = rnd(&s);
+    if sort == 1 { return id == 48u || id == 51u || id == 52u || id == 53u || id == 55u || id == 16u || (id != 54u && id != 56u && k < 0.5); }
+    if sort == 2 { return k < 0.42; }
+    if sort == 4 { return k < 0.35; }
+    return sort == 5;
+}
 // how high the water stands is a little different from place to place
 fn swells(t: f32, z: f32) -> f32 {
-    return 1.0 + 0.34 * noise2(vec2(z / 61.0, t * 0.09 + 7.0)).x;
+    let f = fallen(t);
+    return f + 0.34 * f * f * noise2(vec2(z / 61.0, t * 0.09 + 7.0)).x;
 }
 // a spot on the front, from how far up the slanted plane it is and how far off
 fn front_at(t: f32, mid: f32, z: f32, a: f32, h: f32) -> vec3<f32> {
@@ -79,12 +95,8 @@ fn front_at(t: f32, mid: f32, z: f32, a: f32, h: f32) -> vec3<f32> {
 }
 // how far off the plane it mostly is
 fn front_side(a: f32) -> f32 {
-    if a < 0.0 { return -1.327 * a; }
-    // up over the shops, then flat
-    let face = 1.0 - 0.42 * a;
-    let back = 32.4 - 1.327 * a;
-    let k = saturate(0.5 + (back - face) / 12.0);
-    return mix(back, face, k) - 6.0 * k * (1.0 - k) * 0.5;
+    if a < 0.0 { return 1.2 - 1.327 * a; }
+    return 1.2 - 0.2 * a - 0.0095 * a * a;
 }
 // turns a way round an axis
 fn turned(v: vec3<f32>, axis: vec3<f32>, a: f32) -> vec3<f32> {
@@ -98,17 +110,17 @@ fn flood_mist(p: vec3<f32>, sun: vec3<f32>) -> vec2<f32> {
     let mid = front_x(t);
     if t < 7.0 || p.x > mid + 60.0 || p.y > 130.0 { return vec2(0.0); }
     let u = p.x - mid - front_off(mid, p.z);
-    let h = p.y - low(p.x) - 19.5 * smoothstep(3.0, -36.0, u);
+    let h = p.y - low(p.x) - 19.5 * fallen(t) * smoothstep(3.0, -36.0, u);
     if h < -4.0 { return vec2(0.0); }
     // thrown up in places, and higher the longer it has hung there
     let g = vec3((p.x - mid * 0.75) / 27.0, (p.y - t * 5.0) / 24.0, p.z / 27.0);
-    let tall = saturate((noise3(g) * 0.65 + noise3(g * 2.3 + 5.0) * 0.35 - 0.30) * 2.3);
+    let tall = saturate((noise3(g) * 0.65 + noise3(g * 2.3 + 5.0) * 0.35 - 0.40) * 3.2);
     let back = max(-u - 10.0, 0.0);
     let rise = 5.0 + 17.0 * tall + 8.0 * (1.0 - exp(-back / 60.0));
-    let d = 0.036 * (0.30 + 1.25 * tall) * exp(-max(h, 0.0) / rise) * (1.0 - smoothstep(2.0, 24.0 + 14.0 * tall, u)) * exp(-back / 130.0) * smoothstep(7.0, 14.0, t);
+    let d = 0.036 * (0.12 + 1.15 * tall) * exp(-max(h, 0.0) / rise) * (1.0 - smoothstep(2.0, 24.0 + 14.0 * tall, u)) * exp(-back / 80.0) * smoothstep(7.0, 14.0, t) * (1.0 - 0.75 * smoothstep(60.0, 100.0, t));
     // brick and plaster dust where it goes through the shops
     let row = (abs(p.z + 96.0) - 24.0) / 17.0;
     let shops = exp(-row * row) * smoothstep(850.0, 890.0, p.x) * smoothstep(30.0, 8.0, u) * smoothstep(-34.0, -6.0, u);
-    let puff = 0.045 * shops * exp(-max(p.y - 9.0, 0.0) / 9.0) * (0.25 + 1.6 * tall);
+    let puff = 0.034 * shops * exp(-max(p.y - 9.0, 0.0) / 9.0) * (0.12 + 1.6 * tall);
     return vec2(d + puff, (d * rise + puff * 9.0) / max(sun.y, 0.2) * 0.8);
 }

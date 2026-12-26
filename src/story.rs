@@ -27,7 +27,7 @@ pub enum Scene {
     Run,
     /// Over the shops as it goes through them.
     Shops,
-    /// Up the hill with those who got there, and how long the dam held.
+    /// On the roofs with those who got up there once the water has gone down, and how long the dam held.
     End,
 }
 
@@ -68,7 +68,7 @@ impl Scene {
             Scene::Street => Shot { eye: [v(1165.0, 97.5, 3.4), v(1156.0, 97.2, 3.9)], to: [v(1000.0, 95.5, -6.0), v(1000.0, 95.5, 2.0)], lens: 27.0, long: 7.6 },
             Scene::Run => Shot { eye: [v(1198.0, 97.2, -3.9), v(1205.0, 96.2, -3.8)], to: [v(1150.0, 96.4, -4.4), v(1150.0, 96.6, 2.5)], lens: 27.0, long: 7.0 },
             Scene::Shops => Shot { eye: [v(1262.0, 99.0, 15.0), v(1290.0, 104.0, 40.0)], to: [v(1206.0, 95.0, -5.0), v(1200.0, 94.0, 0.0)], lens: 25.0, long: 5.6 },
-            Scene::End => Shot { eye: [v(1267.0, -390.6, 90.6), v(1266.4, -389.2, 91.5)], to: [v(1200.0, -100.0, 36.0), v(1200.0, -100.0, 34.0)], lens: 32.0, long: 26.0 },
+            Scene::End => Shot { eye: [v(1254.2, 110.0, 12.7), v(1252.6, 109.6, 13.0)], to: [v(1180.0, 106.5, 9.6), v(1180.0, 105.0, 10.6)], lens: 27.0, long: 26.0 },
             _ => return None,
         })
     }
@@ -79,7 +79,7 @@ impl Scene {
             Scene::Street => Some(25.6),
             Scene::Run => Some(33.4),
             Scene::Shops => Some(40.5),
-            Scene::End => Some(46.2),
+            Scene::End => Some(150.0),
             _ => None,
         }
     }
@@ -360,10 +360,11 @@ mod tests {
         assert!((25.0..26.5).contains(&jump));
         assert!(app.world().resource::<Left>().0 > 1000, "a minute isn't long enough for most");
         let mut was = jump;
-        for next in [Scene::Run, Scene::Shops, Scene::End] {
+        // the last scene is a while later, once the water has gone down
+        for (next, later) in [(Scene::Run, 4.0..9.0), (Scene::Shops, 4.0..9.0), (Scene::End, 60.0..120.0)] {
             run(&mut app, next);
             let now = app.world().resource::<Breach>().since.unwrap();
-            assert!((was + 4.0..was + 9.0).contains(&now), "{next:?} begins at {now}, after {was}");
+            assert!(later.contains(&(now - was)), "{next:?} begins at {now}, after {was}");
             was = now;
         }
         for _ in 0..90 {

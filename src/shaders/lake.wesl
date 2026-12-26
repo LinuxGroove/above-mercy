@@ -1,4 +1,4 @@
-// The lake and the river: ripples as slopes, the sky and the canyon walls in
+// The lake behind the dam: ripples as slopes, the sky and the canyon walls in
 // them (the walls found by walking the map from above), and the sun's glitter.
 import bevy_pbr::render::mesh_view_bindings::view;
 
@@ -41,7 +41,7 @@ fn vertex(v: In) -> Out {
     var o: Out;
     o.p = v.position;
     o.fall = vec4(0.0, 1.0, 0.0, 0.0);
-    if env.broke.x >= 0.0 && v.position.y > 100.0 && v.position.x > -900.0 {
+    if env.broke.x >= 0.0 && v.position.x > -900.0 {
         let a = drawn(v.position);
         let x = drawn(v.position + vec3(1.0, 0.0, 0.0)).x;
         let z = drawn(v.position + vec3(0.0, 0.0, 1.0)).x;
@@ -85,11 +85,10 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     let to = view.world_position.xyz - p;
     let dist = length(to);
     let v = to / dist;
-    let river = p.y < 100.0;
     let px = length(fwidth(p.xz));
     // gusts darken the water in patches
     let gust = 0.55 + 0.7 * smoothstep(-0.3, 0.5, noise2(p.xz / 210.0 + t * 0.012).x + 0.5 * noise2(p.xz / 70.0 - t * 0.02).x);
-    let w = waves(p.xz, t, px, select(gust, mix(2.6, 1.3, smoothstep(420.0, 800.0, p.x)), river));
+    let w = waves(p.xz, t, px, gust);
     // drawn down where it pours out, and pulled into streaks
     let pull = i.fall.w;
     let rush = noise2(vec2(i.q.x / 2.6, (i.q.y - t * 17.0) / 22.0)) * vec3(1.0, 0.38, 0.045) + noise2(vec2(i.q.x / 0.8, (i.q.y - t * 19.0) / 7.0)) * vec3(0.5, 0.6, 0.07);
@@ -103,7 +102,7 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     // rough water at a slant shows its near faces, so it never mirrors fully
     let fr = 0.02 + 0.98 * pow(1.0 - nv, 5.0) / (1.0 + 8.0 * rough);
     var back = sky_at(sky, sky_sampler, r, 1.5 + rough * 14.0);
-    if !river && pull < 0.5 {
+    if pull < 0.5 {
         // walk away over the map until the canyon stands in the way
         var s = 6.0 + dist * 0.01;
         for (var k = 0; k < 26; k++) {
@@ -124,24 +123,13 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     if all(g > vec3(0.0)) && all(g < vec3(1.0)) { sun = textureSampleLevel(sun_map, smp, g, 0.0).r; }
     let amb = textureSampleLevel(light_map, smp, clamp(g, vec3(0.0), vec3(1.0)), 0.0).rgb;
     // the light that comes back up out of deep water
-    let deep = select(vec3(0.010, 0.030, 0.034), vec3(0.030, 0.045, 0.040), river);
+    let deep = vec3(0.010, 0.030, 0.034);
     let body = deep * (amb * 1.2 + env.sun_color.rgb * sun * 0.12);
     var c = mix(body, back, fr);
     c += ggx(n, v, env.sun.xyz, max(sqrt(rough), 0.09), vec3(0.02)) * env.sun_color.rgb * sun;
     if pull > 0.0 {
         let streak = smoothstep(0.25, 0.8, rush.x + pull * 0.35);
         c = mix(c, vec3(0.75, 0.77, 0.76) / PI * (amb * PI + env.sun_color.rgb * sun * 0.4), streak * pull * 0.35);
-    }
-    if river {
-        // white water below the falls
-        let bend = noise2(p.xz / 19.0).yz * 7.0;
-        let q = p.xz + bend;
-        let f = noise2(vec2(q.x * 0.10 - t * 1.1, q.y * 0.17)).x + 0.6 * noise2(vec2(q.x * 0.33 - t * 2.0, q.y * 0.45)).x + 0.4 * noise2(vec2(p.x * 1.1 - t * 3.0, p.z * 1.6)).x * (1.0 - smoothstep(0.2, 0.7, px));
-        // rapids under the dam, only a riffle here and there by the town
-        let near = 1.0 - smoothstep(130.0, 420.0, p.x);
-        let calm = smoothstep(420.0, 800.0, p.x) * (0.75 - 0.55 * smoothstep(0.1, 0.5, noise2(p.xz / 60.0 + 4.0).x));
-        let k = smoothstep(0.25 - near * 0.45 + calm * 0.6, 0.75 - near * 0.3 + calm * 0.6, f);
-        c = mix(c, vec3(0.78, 0.8, 0.8) / PI * (amb * PI + env.sun_color.rgb * sun * 0.5), k * 0.85);
     }
     return vec4(c, moves);
 }

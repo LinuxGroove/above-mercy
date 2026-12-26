@@ -15,7 +15,8 @@ use crate::look::{self, Env, Maps};
 
 pub const TOWN: Handle<Shader> = bevy::asset::uuid_handle!("6e0a1f0e-3a43-4c0a-9a0f-0d5d1f0c7a41");
 const TOWN_DEPTH: Handle<Shader> = bevy::asset::uuid_handle!("6e0a1f0e-3a43-4c0a-9a0f-0d5d1f0c7a43");
-pub const TREE: Handle<Shader> = bevy::asset::uuid_handle!("6e0a1f0e-3a43-4c0a-9a0f-0d5d1f0c7a42");
+pub const RIVER: Handle<Shader> = bevy::asset::uuid_handle!("6e0a1f0e-3a43-4c0a-9a0f-0d5d1f0c7a74");
+const TREE: Handle<Shader> = bevy::asset::uuid_handle!("6e0a1f0e-3a43-4c0a-9a0f-0d5d1f0c7a42");
 
 /// Both sides of Main Street, for what gives them back.
 pub const STREET: &str = include_str!("shaders/street.wesl");
@@ -70,6 +71,10 @@ pub struct TownMaterial {
     cars: Handle<Image>,
     #[texture(13)]
     sides: Handle<Image>,
+    /// What's behind the windows (rooms.py).
+    #[texture(14, dimension = "2d_array")]
+    #[sampler(15)]
+    rooms: Handle<Image>,
     /// The water, for what it carries (taken.wesl).
     #[texture(16, dimension = "3d")]
     #[sampler(17)]
@@ -103,6 +108,49 @@ pub struct TreeMaterial {
     #[texture(16, dimension = "3d")]
     #[sampler(17)]
     front: Handle<Image>,
+}
+
+/// The river, from the dam to past the town (river.wesl).
+#[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
+pub struct RiverMaterial {
+    #[uniform(0)]
+    env: Env,
+    #[texture(1)]
+    #[sampler(2)]
+    sky: Handle<Image>,
+    #[texture(3)]
+    #[sampler(4)]
+    above: Handle<Image>,
+    #[texture(5, dimension = "3d")]
+    sun: Handle<Image>,
+    #[texture(6, dimension = "3d")]
+    light: Handle<Image>,
+    /// The valley from above: its look, and how high it is.
+    #[texture(7)]
+    valley: Handle<Image>,
+    #[texture(8, sample_type = "depth")]
+    #[sampler(9, sampler_type = "comparison")]
+    shadow: Handle<Image>,
+    #[uniform(10)]
+    from_sun: FromSun,
+}
+
+impl Material for RiverMaterial {
+    fn enable_prepass() -> bool {
+        false
+    }
+    fn enable_shadows() -> bool {
+        false
+    }
+    fn vertex_shader() -> ShaderRef {
+        RIVER.into()
+    }
+    fn fragment_shader() -> ShaderRef {
+        RIVER.into()
+    }
+    fn specialize(_: &MaterialPipeline, d: &mut RenderPipelineDescriptor, layout: &MeshVertexBufferLayoutRef, _: MaterialPipelineKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
+        crate::surfaces::bare(d, layout)
+    }
 }
 
 /// What the packed corners are to the shaders, and that both sides show.
@@ -171,6 +219,7 @@ struct Tree {
 struct Town {
     stone: Handle<TownMaterial>,
     leaf: Handle<TreeMaterial>,
+    river: Handle<RiverMaterial>,
     trees: Vec<Handle<Mesh>>,
 }
 
@@ -180,12 +229,13 @@ const SIZES: usize = 3;
 const FAR: [f32; 2] = [38.0, 150.0];
 
 pub fn plugin(app: &mut App) {
-    app.add_plugins((MaterialPlugin::<TownMaterial>::default(), MaterialPlugin::<TreeMaterial>::default()));
+    app.add_plugins((MaterialPlugin::<TownMaterial>::default(), MaterialPlugin::<TreeMaterial>::default(), MaterialPlugin::<RiverMaterial>::default()));
     let sun = include_str!("shaders/sunmap.wesl");
     let mut shaders = app.world_mut().resource_mut::<Assets<Shader>>();
     let _ = shaders.insert(&TOWN, look::shader_with("town.wesl", include_str!("shaders/town.wesl"), &[("sunmap.wesl", sun), ("flood.wesl", crate::breach::FLOOD), ("taken.wesl", crate::breach::TAKEN), ("street.wesl", STREET)]));
     let _ = shaders.insert(&TOWN_DEPTH, look::shader_with("town_depth.wesl", include_str!("shaders/town_depth.wesl"), &[("flood.wesl", crate::breach::FLOOD)]));
     let _ = shaders.insert(&TREE, look::shader_with("tree.wesl", include_str!("shaders/tree.wesl"), &[("sunmap.wesl", sun), ("flood.wesl", crate::breach::FLOOD), ("taken.wesl", crate::breach::TAKEN)]));
+    let _ = shaders.insert(&RIVER, look::shader_with("river.wesl", include_str!("shaders/river.wesl"), &[("sunmap.wesl", sun), ("flood.wesl", crate::breach::FLOOD)]));
     app.add_systems(Startup, build).add_systems(PostUpdate, (tell, thin_out));
 }
 
@@ -302,6 +352,7 @@ pub fn build(
     mut images: ResMut<Assets<Image>>,
     mut stones: ResMut<Assets<TownMaterial>>,
     mut leaves: ResMut<Assets<TreeMaterial>>,
+    mut rivers: ResMut<Assets<RiverMaterial>>,
     maps: Res<Maps>,
     env: Res<Env>,
     mayhem: Res<crate::mayhem::Mayhem>,
@@ -324,6 +375,7 @@ pub fn build(
         pieces: images.add(pieces()),
         cars,
         sides,
+        rooms: images.add(load::rooms(crate::PHONE)),
         front: front.shape.clone(),
     });
     let mut tiled = |name: &str| {
@@ -332,12 +384,24 @@ pub fn build(
         images.add(im)
     };
     let (bark, bark_shape, twigs) = (tiled("trunk"), tiled("trunk_shape"), tiled("twigs"));
+    let river = rivers.add(RiverMaterial {
+        env: *env,
+        sky: maps.sky.clone(),
+        above: maps.above.clone(),
+        sun: maps.air_sun.clone(),
+        light: maps.air_light.clone(),
+        valley: images.add(load::raw(load::bytes("bake/valley_above.rgba16f"), 1024, 640, 1, TextureFormat::Rgba16Float, 1)),
+        shadow: shadow.clone(),
+        from_sun,
+    });
+    let water = crate::surfaces::grid(|x, y| Vec3::new(90.0 + 2400.0 * (x as f32 / 48.0).powi(2), -7.5, -400.0 + 800.0 * y as f32 / 16.0), 48, 16);
+    commands.spawn((Mesh3d(meshes.add(water)), MeshMaterial3d(river.clone()), Transform::IDENTITY, NoFrustumCulling, NotShadowCaster, NotShadowReceiver));
     let leaf = leaves.add(TreeMaterial { env: *env, leaves: images.add(picture("bake/leaves.png", ImageAddressMode::ClampToEdge, 4)), bark, bark_shape, twigs, sky: maps.sky.clone(), shadow, from_sun, front: front.shape.clone() });
     let still = || (NotShadowCaster, NotShadowReceiver);
     for mesh in load::meshes("town") {
         commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(stone.clone()), Transform::IDENTITY, still()));
     }
-    commands.spawn((Mesh3d(meshes.add(wreckage(if crate::PHONE { 300 } else { 1100 }))), MeshMaterial3d(stone.clone()), Transform::IDENTITY, NoFrustumCulling, Wreckage, Visibility::Hidden, still()));
+    commands.spawn((Mesh3d(meshes.add(wreckage(if crate::PHONE { 400 } else { 2600 }))), MeshMaterial3d(stone.clone()), Transform::IDENTITY, NoFrustumCulling, Wreckage, Visibility::Hidden, still()));
     let trees: Vec<_> = load::meshes("trees").into_iter().map(|m| meshes.add(m)).collect();
     let stand = load::bytes("bake/trees.bin");
     for t in stand[4..].chunks_exact(36) {
@@ -354,10 +418,13 @@ pub fn build(
             still(),
         ));
     }
-    commands.insert_resource(Town { stone, leaf, trees });
+    commands.insert_resource(Town { stone, leaf, river, trees });
 }
 
-fn tell(env: Res<Env>, town: Res<Town>, mut bits: Query<&mut Visibility, With<Wreckage>>, mut stones: ResMut<Assets<TownMaterial>>, mut leaves: ResMut<Assets<TreeMaterial>>) {
+fn tell(env: Res<Env>, town: Res<Town>, mut bits: Query<&mut Visibility, With<Wreckage>>, mut stones: ResMut<Assets<TownMaterial>>, mut leaves: ResMut<Assets<TreeMaterial>>, mut rivers: ResMut<Assets<RiverMaterial>>) {
+    if let Some(mut m) = rivers.get_mut(&town.river) {
+        m.env = *env;
+    }
     for mut v in &mut bits {
         v.set_if_neq(if env.broke.x > 20.0 { Visibility::Inherited } else { Visibility::Hidden });
     }

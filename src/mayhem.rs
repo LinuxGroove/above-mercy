@@ -44,7 +44,7 @@ pub struct Runner {
     pub gone: f32,
 }
 
-/// Someone who got up the hill: how they stand there, from which row of the
+/// Someone who got up on a roof: how they stand there, from which row of the
 /// moves and for how many.
 pub struct Watcher {
     pub look: usize,
@@ -283,6 +283,6 @@ mod tests {
                 assert!(m.car(k, t).at.is_finite());
             }
         }
-        assert!(m.watchers.len() >= 8, "some got up the hill");
+        assert!(m.watchers.len() >= 8, "some got up on the roofs");
     }
 }

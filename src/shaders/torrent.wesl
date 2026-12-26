@@ -186,6 +186,8 @@ fn unseen(p: vec3<f32>, room: f32) -> bool {
     return w < 0.0 || abs(c.x) > w + x || abs(c.y) > w + y;
 }
 fn front_unseen(at: vec2<f32>) -> bool {
+    // once it has gone down it's the river's to draw
+    if env.broke.x > 60.0 { return true; }
     let t = env.broke.x;
     return t <= 6.5 || unseen(front_at(t, front_x(t), at.x, at.y, front_side(at.y)), 17.0 + 0.05 * at.y + 26.0 * (1.0 - smoothstep(6.5, 13.0, t)));
 }

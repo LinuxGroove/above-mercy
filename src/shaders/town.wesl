@@ -18,6 +18,9 @@ import bevy_pbr::render::mesh_view_bindings::view;
 @group(3) @binding(11) var pieces: texture_2d<f32>;
 @group(3) @binding(12) var cars: texture_2d<f32>;
 @group(3) @binding(13) var sides: texture_2d<f32>;
+// the rooms behind the windows: each one's picture as a root, and how deep it is
+@group(3) @binding(14) var rooms: texture_2d_array<f32>;
+@group(3) @binding(15) var rooms_sampler: sampler;
 
 struct In {
     @location(0) position: vec3<f32>,
@@ -41,12 +44,10 @@ struct Out {
     @location(7) torn: f32,
 };
 
-fn gauss(s: ptr<function, u32>) -> f32 {
-    return (rnd(s) + rnd(s) + rnd(s) + rnd(s) - 2.0) * 1.7;
-}
 // boards, bricks and bits of roof: thick on the water behind the front once it
 // has been through the first of the town, in rafts, each again and again
 fn thrown(p: vec3<f32>, n: vec3<f32>, id: u32) -> Taken {
+    if env.broke.x > 60.0 { return adrift(p * 1.15, n, vec3(0.0), id, 0.10, 0.10); }
     var s0 = pcg(id * 7919u);
     let life = 6.0 + 4.0 * rnd(&s0);
     let phase = env.broke.x / life + rnd(&s0);
@@ -99,7 +100,17 @@ fn vertex(v: In) -> Out {
             let lo = textureLoad(pieces, vec2(i32(id), 0), 0);
             let hi = textureLoad(pieces, vec2(i32(id), 1), 0);
             let sort = i32(lo.w + 0.5);
-            if sort == 3 || sort == 4 {
+            if stood(id, sort) {
+                if sort == 2 {
+                    // a house floats a little way before it grounds again
+                    let c = (lo.xyz + hi.xyz) * 0.5;
+                    var s = pcg(id * 7u + 77u);
+                    let turn = vec3((rnd(&s) - 0.5) * 0.12, (rnd(&s) - 0.5) * 1.1, (rnd(&s) - 0.5) * 0.16);
+                    let q = turned(turned(turned(v.position - c, vec3(1.0, 0.0, 0.0), turn.x), vec3(0.0, 0.0, 1.0), turn.z), vec3(0.0, 1.0, 0.0), turn.y);
+                    to.p = c + q + vec3(rnd(&s) * 9.0, -0.4 - rnd(&s) * 1.2, (rnd(&s) - 0.5) * 6.0);
+                    to.n = turned(turned(turned(v.normal.xyz, vec3(1.0, 0.0, 0.0), turn.x), vec3(0.0, 0.0, 1.0), turn.z), vec3(0.0, 1.0, 0.0), turn.y);
+                }
+            } else if sort == 3 || sort == 4 {
                 to = carried(v.position, v.normal.xyz, (lo.xyz + hi.xyz) * 0.5, id, select(1.4, 1.0, sort == 3));
             } else if sort != 0 {
                 to = wrecked(v.position, v.normal.xyz, lo.xyz, hi.xyz, id, f32(sort == 2));
@@ -141,6 +152,53 @@ fn cracks(p: vec2<f32>) -> f32 {
         }
     }
     return d2 - d1;
+}
+
+const ROOM_FAR: f32 = 9.0;
+const ROOM_DEEP: f32 = 7.0;
+fn room_at(q: vec3<f32>) -> vec2<f32> {
+    let k = ROOM_FAR / (ROOM_FAR + q.z);
+    return vec2(0.5 + q.x * k / 11.0, 0.5 - (q.y - 2.0) * k / 4.005);
+}
+// What's seen from `q`, just inside the glass (across from the middle, up from
+// the floor, in), looking along `d`: down the picture until it's nearer than
+// that, so what's in front moves past what's behind
+fn room_seen(q: vec3<f32>, d: vec3<f32>, layer: i32, px: f32) -> vec3<f32> {
+    let e = d + vec3(1e-4, 1e-4, 0.0) * select(vec3(-1.0), vec3(1.0), d >= vec3(0.0));
+    let out_ = (select(vec3(-5.5, 0.0, -1.0), vec3(5.5, 4.0, ROOM_DEEP), e > vec3(0.0)) - q) / e;
+    let end = max(min(out_.x, min(out_.y, out_.z)), 0.01);
+    let lod = log2(max(px * 1280.0 / 11.0, 1.0));
+    let fine = min(lod, 2.0);
+    var was = 0.0;
+    var at = end;
+    // the last place the line of sight was in front of everything
+    var clear = end;
+    for (var k = 1; k <= 22; k++) {
+        let f = f32(k) / 22.0;
+        let t = end * f * mix(f, 1.0, 0.5);
+        let p = q + e * t;
+        let stands = textureSampleLevel(rooms, rooms_sampler, room_at(p), layer, fine).a * ROOM_DEEP;
+        if p.z <= stands {
+            clear = t;
+        } else {
+            // it went through something's front if that's still there where the
+            // line is as deep as it; otherwise it only passed behind a thing
+            // hung in front, which is thin, and goes on
+            var h = clamp((stands - q.z) / max(e.z, 1e-3), 0.0, t);
+            let there = textureSampleLevel(rooms, rooms_sampler, room_at(q + e * h), layer, fine).a * ROOM_DEEP;
+            if (abs(there - stands) < 0.10 + 0.05 * stands) && h > was - 0.5 {
+                h = clamp((there - q.z) / max(e.z, 1e-3), 0.0, t);
+                at = h;
+                clear = h;
+                break;
+            }
+        }
+        was = t;
+    }
+    if at == end { at = clear; }
+    let p = q + e * at;
+    let c = textureSampleLevel(rooms, rooms_sampler, room_at(p), layer, max(lod - log2((ROOM_FAR + p.z) / ROOM_FAR), 0.0)).rgb;
+    return c * c * 6.5;
 }
 
 @fragment
@@ -207,7 +265,9 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
         if kind == 2 {
             // old paint: thin where the weather gets at it, gone first off the
             // bricks' own corners, and chalky where it's left
-            let off = fbm(vec3(along, p.y, p.x + p.z) * 0.9 + 11.0) + 0.16 * (fbm(vec3(along, p.y, p.x + p.z) * 7.0) - 0.5) + 0.05 * (runs - 0.5) + 0.05 * h.x;
+            let at = vec3(along, p.y, p.x + p.z);
+            let kept = smoothstep(0.34, 0.56, fbm(at * vec3(0.31, 0.22, 0.31) + 5.0));
+            let off = 0.42 * fbm(at * 0.9 + 11.0) + 0.58 * fbm(at * vec3(4.3, 3.1, 4.3)) + 0.17 * kept - 0.02 + 0.05 * (runs - 0.5) + 0.05 * h.x;
             let worn_edge = 0.035 * (1.0 - smoothstep(0.004, 0.014, min(to.x, to.y))) * see;
             let there = smoothstep(0.315, 0.335 + px * 0.5, off - worn_edge);
             let thin = 1.0 - smoothstep(0.33, 0.47, off);
@@ -251,22 +311,22 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
         c = mix(c, vec3(0.045, 0.055, 0.02), smoothstep(0.6, 0.75, fbm(p * 0.9 + 60.0)) * 0.5);
         n = normalize(ng + up * 0.12 * see);
         s.hollow = 1.0 - 0.5 * max(low, gap);
-    } else if kind == 6 || kind == 8 {
-        // a room behind the pane, seen a little way in
-        let lit = select(dice > 0.80, dice > 0.45, kind == 8);
-        let into = -v / max(abs(dot(v, ng)), 0.18);
-        let back = p + into * select(0.9, 2.2, kind == 8);
-        let ba = select(back.x, back.z, abs(ng.x) > 0.6);
-        let things = fbm(vec3(ba * 1.3, back.y * 1.1, dice * 77.0));
-        let shelf = smoothstep(0.42, 0.5, fract(back.y / 0.52 + 0.1)) * step(0.5, noise3(vec3(ba * 5.0, floor(back.y / 0.52), dice * 9.0)));
-        // what hangs just behind the glass: drapes drawn to the sides, a shade
-        // part of the way down, or slatted blinds, and some have nothing
+    } else if kind == 6 {
+        let half_ = i.color.g * 16.0;
+        let shop = half_ > 0.5;
+        // how high up its own floor this is
+        let high = p.y - low(p.x) - 0.12;
+        let street_floor = high < 4.1;
+        let storey = floor((high - 4.14) / 3.6);
+        // what hangs just behind the glass upstairs and in the houses: drapes
+        // drawn to the sides, a shade part of the way down, or slatted
+        // blinds, and some have nothing
         let sort = floor(fract(dice * 37.0) * 4.0);
         let from_top = fract(p.y / 2.9 + dice);
         var hung = 0.0;
         var cloth = vec3(0.36, 0.33, 0.27);
         var fold = 1.0;
-        if kind == 6 {
+        if !(shop && street_floor) {
             if sort < 1.0 {
                 hung = smoothstep(0.24, 0.30, abs(fract(along * 0.62 + dice) - 0.5));
                 fold = 0.62 + 0.38 * sin(along * 41.0 + sin(p.y * 1.7) * 0.8);
@@ -281,19 +341,41 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
                 cloth = vec3(0.42, 0.41, 0.38);
             }
         }
-        if lit {
-            let warm = select(vec3(1.0, 0.62, 0.30) * 2.0, vec3(1.0, 0.60, 0.27) * 3.2, kind == 8);
-            glow = warm * mix((0.25 + 0.9 * things) * mix(1.0, 0.35, shelf), 0.8 * fold, hung);
-        } else {
-            // the room's own floor and back wall, lost in its shade
-            c = mix(c * (0.5 + things) + vec3(0.030, 0.026, 0.021) * smoothstep(0.35, 0.75, things), cloth * fold, hung * 0.8);
+        c = cloth * fold * hung * 0.8;
+        if hung < 0.99 && gone < 0.5 {
+            var seen: vec3<f32>;
+            if shop {
+                // the room stretched to the shop it's in
+                let right = cross(up, ng);
+                let size = vec2(5.5 / half_, select(4.0 / 3.6, 4.0 / 4.05, street_floor));
+                let q = vec3((i.color.r - 0.5) * 16.0 * right.x * size.x, clamp(select(high - 4.14 - storey * 3.6, high, street_floor) * size.y, 0.02, 3.98), 0.02);
+                let d = vec3(-dot(v, right) * size.x, -v.y * size.y, max(dot(v, ng), 0.02));
+                seen = room_seen(q, d, i32(i.color.b * 255.0 + 0.5), px);
+                // upstairs some have their lights off
+                seen *= select(select(0.22, 1.0, fract(dice * 13.0 + storey * 0.37) > 0.55), 1.0, street_floor);
+            } else {
+                // a house's front room, in its own shade
+                let back = p - v / max(abs(dot(v, ng)), 0.2) * 1.4;
+                let ba = select(back.x, back.z, abs(ng.x) > 0.6);
+                seen = vec3(0.055, 0.046, 0.036) * (0.3 + 1.4 * fbm(vec3(ba * 0.9, back.y * 0.8, dice * 77.0)));
+                if dice > 0.86 { seen = vec3(1.0, 0.62, 0.32) * 0.8 * (0.5 + 0.7 * fbm(vec3(ba, back.y, dice * 31.0))); }
+            }
+            glow = seen * (1.0 - hung) * 0.86;
         }
+        // dust and fingers on the outside, thicker toward the sill
+        let film = 0.007 + 0.020 * smoothstep(0.45, 0.75, fbm(vec3(along * 1.7, p.y * 2.3, dice * 40.0)));
+        c += vec3(0.42, 0.40, 0.36) * film;
         // no two panes sit quite alike, and old glass has a wave in it, so
         // each gives back its own bit of the sky
-        let pane = hash2(floor(vec2(along / 0.55, p.y / 0.95)) + dice * 17.0);
+        let pane = hash2(floor(vec2(along / 0.9, high / 1.8)) + dice * 17.0);
         let wave = vec2(noise2(vec2(along, p.y) * 1.3).x, noise2(vec2(along, p.y) * 1.3 + 7.0).x);
-        n = normalize(ng + (side * (pane.x * 0.022 + wave.x * 0.018) + up * (pane.y * 0.03 + wave.y * 0.018)) * select(1.0, 0.4, kind == 8));
+        n = normalize(ng + (side * (pane.x * 0.012 + wave.x * 0.010) + up * (pane.y * 0.014 + wave.y * 0.010)));
         s.rough = 0.05;
+    } else if kind == 8 {
+        // gilt round a shop's sign
+        c = vec3(0.30, 0.20, 0.075) * (0.7 + 0.5 * worn);
+        s.rough = 0.42;
+        glow = vec3(0.0);
     } else if kind == 9 {
         let uv = p.xz;
         let y = abs(p.z - YM);
@@ -301,7 +383,7 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
         let g = scan(uv / 0.8, 5);
         let big = fbm(vec3(uv * 0.045, 13.0));
         let grit = scan(uv.yx / 2.3 + 0.37, 5);
-        c = mix(vec3(0.034, 0.034, 0.036), vec3(0.082, 0.079, 0.074), smoothstep(0.3, 0.7, wear * 0.7 + big * 0.3)) * mix(vec3(1.0), g, 0.85) * mix(vec3(1.0), grit, 0.5);
+        c = mix(vec3(0.058, 0.057, 0.058), vec3(0.128, 0.123, 0.114), smoothstep(0.3, 0.7, wear * 0.7 + big * 0.3)) * mix(vec3(1.0), g, 0.85) * mix(vec3(1.0), grit, 0.5);
         // polished by tires, with oil dripped down the middle of each lane
         let lane = y - 3.0;
         let tires = exp(-pow((abs(lane) - 0.78) / 0.24, 2.0));
@@ -331,9 +413,10 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
         c = mix(c, vec3(0.52, 0.34, 0.05) * (0.75 + 0.4 * g.x), paint * 0.80);
         // still wet from the night: damp first, then a film, then water
         // standing in the low places with the stones coming through its edge
-        let deep = fbm(vec3(uv.x * 0.16, 7.0, uv.y * 0.22)) + 0.10 * (fbm(vec3(uv * 1.7, 3.0)) - 0.5) + (0.5 - g.x) * 0.05 + 0.04 * smoothstep(3.0, 6.0, y) - 0.012 * tires;
-        let damp = smoothstep(0.45, 0.56, deep);
-        let wet = smoothstep(0.555, 0.60, deep);
+        let low_ = fbm(vec3(uv.x * 0.16, 7.0, uv.y * 0.22)) + 0.035 * (fbm(vec3(uv * 1.7, 3.0)) - 0.5) + 0.04 * smoothstep(3.0, 6.0, y) - 0.012 * tires;
+        let damp = smoothstep(0.46, 0.565, low_ + 0.05 * (fbm(vec3(uv * 5.0, 3.0)) - 0.5));
+        // water stands level, so where it's shallow only the stones show
+        let wet = smoothstep(-0.003, 0.004, low_ - 0.572 - 0.020 * (g.x - 0.45));
         c *= mix(1.0, 0.42, damp);
         let l = lean(uv / 0.8, 5);
         n = normalize(ng + vec3(l.x, 0.0, -l.y) * 0.45 * (1.0 - 0.6 * damp) * (1.0 - wet * 0.985));
@@ -355,13 +438,32 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
         let uv = p.xz;
         c *= mix(vec3(1.0), scan(uv / 1.9, 5), 0.75) * (0.75 + 0.5 * worn);
         let e = max(px, 0.004);
-        // poured in squares
-        let to = min(abs(fract(p.x / 1.5) - 0.5), abs(fract((p.z - YM - 6.2) / 1.467) - 0.5));
-        let joint = smoothstep(0.5 - (0.006 + e) / 1.5, 0.5 - 0.002, max(abs(fract(p.x / 1.5) - 0.5), abs(fract((p.z - YM - 6.2) / 1.467) - 0.5)));
-        c *= 1.0 - 0.55 * joint * step(0.8, ng.y) * saturate(0.02 / e);
+        // poured in squares, each its own batch
+        let sq = vec2(p.x / 1.5 + 0.5, (abs(p.z - YM) - 6.2) / 1.467 + 0.5);
+        let batch = hash2(floor(sq) + 3.0);
+        let to = abs(fract(sq) - 0.5);
+        let edge = (0.5 - max(to.x, to.y)) * 1.48;
+        let flat_ = step(0.8, ng.y);
+        c *= mix(1.0, 0.86 + 0.22 * batch.x, flat_);
+        // dirt lies in the joints and spreads out of them
+        let grub = fbm(vec3(uv * 2.6, 51.0));
+        c *= 1.0 - flat_ * (0.62 * (1.0 - smoothstep(0.005, 0.009 + e, edge)) * saturate(0.012 / e) + 0.22 * exp(-edge / 0.05) * smoothstep(0.35, 0.65, grub));
+        // a few squares have cracked right across
+        let cr = cracks((uv + 0.25 * vec2(grub, fbm(vec3(uv * 2.6, 61.0)))) * 0.42);
+        c *= 1.0 - flat_ * step(batch.y, 0.05) * 0.55 * (1.0 - smoothstep(0.002, 0.006 + px * 0.4, cr)) * saturate(0.008 / px);
+        // old gum, drips, and what gets trodden in along the shop fronts
+        let bit = uv * 2.3;
+        let h = hash2(floor(bit));
+        let spot = length(fract(bit) - 0.25 - 0.5 * h);
+        c *= 1.0 - flat_ * 0.50 * step(0.66, fract(h.x * 91.7)) * (1.0 - smoothstep(0.035 + 0.045 * h.y, 0.055 + 0.055 * h.y + e, spot));
+        c *= 1.0 - flat_ * 0.38 * smoothstep(0.52, 0.72, fbm(vec3(uv * 0.9, 71.0)));
+        let wall = 10.7 - abs(p.z - YM);
+        c *= 1.0 - flat_ * 0.45 * smoothstep(0.55, 0.0, wall + 0.5 * (grub - 0.5));
+        // the curb is scuffed black by tires and wet along its foot
+        c *= 1.0 - (1.0 - flat_) * 0.55 * smoothstep(0.45, 0.65, fbm(vec3(p.x * 0.8, p.y * 9.0, 5.0)));
         let l = lean(uv / 1.9, 5);
-        n = normalize(ng + vec3(l.x, 0.0, -l.y) * 0.3);
-        let damp = smoothstep(0.52, 0.62, fbm(vec3(uv * 0.5, 31.0)));
+        n = normalize(ng + vec3(l.x, 0.0, -l.y) * 0.3 * flat_);
+        let damp = smoothstep(0.52, 0.62, fbm(vec3(uv * 0.5, 31.0)) + 0.08 * (grub - 0.5));
         c *= mix(1.0, 0.55, damp);
         s.rough = mix(0.85, 0.35, damp);
     } else if s.rough > 0.25 && s.rough < 0.4 && s.metal < 0.5 {
@@ -381,6 +483,19 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
         s.rough = mix(0.9, 0.15, smoothstep(0.58, 0.64, fbm(p * vec3(0.22, 0.0, 0.22) + 5.0)));
     } else if i.make.z < 0.01 {
         c *= 0.82 + 0.36 * worn;
+    }
+    if env.broke.x > 60.0 && p.y < 9.9 {
+        // everything the water stood over is the color of it, with a line for
+        // each time it stopped on its way down
+        let now = low(p.x) + 19.5 * fallen(env.broke.x);
+        let high_ = p.y - now;
+        let ragged = fbm(vec3(p.x * 0.35, 3.0, p.z * 0.35)) * 1.6;
+        let marks = smoothstep(0.32, 0.5, abs(fract((p.y + ragged * 0.35) * 0.62) - 0.5));
+        let mud = saturate(0.42 + 0.35 * runs + 0.18 * marks) * (1.0 - 0.5 * smoothstep(1.0, 9.0, high_));
+        c = mix(c, vec3(0.150, 0.112, 0.074), mud);
+        let wet = 1.0 - smoothstep(0.35, 0.9, high_ - ragged * 0.5);
+        c *= mix(1.0, 0.42, wet);
+        s.rough = mix(max(s.rough, 0.35), 0.18, wet);
     }
     if dot(ng, v) < 0.0 && kind == 0 {
         // cloth and signs are seen from both sides

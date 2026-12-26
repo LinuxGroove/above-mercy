@@ -62,7 +62,7 @@ def facing(p, f):
     return n / (np.linalg.norm(n, axis=1, keepdims=True) + 1e-12)
 
 
-def tree(f, much, H, wide, spin, tint):
+def tree(f, much, H, wide, spin, tint, bush=False):
     r = np.random.default_rng(int(H * 10))
     base = up(f["trunk0_p"])
     foot = base[base[:, 2] < 0.12].mean(0) * [1, 1, 0]
@@ -80,6 +80,17 @@ def tree(f, much, H, wide, spin, tint):
     J = up(f["across"]) @ (M / wide ** 0.5).T
     lo, hi = f["rects"][f["kind"]][:, :2] / 100 - 0.008, f["rects"][f["kind"]][:, 2:] / 100 + 0.008
     lo, hi = lo.clip(0, 1), hi.clip(0, 1)
+    if bush:
+        # what's clipped into a round in a planter: the same sprigs, small
+        n = 520
+        i = r.choice(len(at), n, replace=False)
+        f = dict(f, kind=f["kind"][i], uv=f["uv"][i])
+        d = r.normal(0, 1, (n, 3))
+        d[:, 2] = np.abs(d[:, 2])
+        d /= np.linalg.norm(d, axis=1, keepdims=True)
+        lump = 1 + 0.16 * np.sin(d[:, 0] * 5 + 1) * np.cos(d[:, 1] * 6) + 0.10 * np.sin(d[:, 2] * 9 + d[:, 0] * 4)
+        at = d * (r.uniform(0.35, 1.0, (n, 1)) ** 0.4) * lump[:, None] * [0.58, 0.31, 0.50] + [0, 0, 0.54]
+        J, lo, hi = J[i] * (1.0 / s), lo[i], hi[i]
     area = np.linalg.norm(np.cross(J[:, 0], J[:, 1]), axis=1) * much[f["kind"]]
     mid = np.average(at, 0, area)
     size = at.std(0) * 2 + 0.5
@@ -87,7 +98,7 @@ def tree(f, much, H, wide, spin, tint):
     for trunk, twigs, share in DETAIL:
         P, N, L, F, n0 = [], [], [], [], 0
         for name, lev, kind in (("trunk", trunk, 0.0), ("twigs", twigs, 0.5)):
-            if lev is None:
+            if lev is None or bush:
                 continue
             p, fc = put(up(f[f"{name}{lev}_p"])), f[f"{name}{lev}_f"].astype(np.int64)
             uv = f[f"{name}{lev}_uv"].astype(np.float64)
@@ -147,6 +158,8 @@ def tree(f, much, H, wide, spin, tint):
                 o = np.where(hit[:, None], o + d * (h[:, None] + 0.03), o + d * 1000)
             A += w / m
         A = A[inv.ravel()]
+        if bush:
+            A *= 0.25 + 0.75 * np.clip(np.linalg.norm((q - [0, 0, 0.54]) / [0.58, 0.31, 0.50], axis=1), 0, 1) ** 2
         col = np.where(l[:, 2:3] > 0.9, np.array([tint]), 1.0)
         out.append(dict(p=p, n=n, l=l, f=fc, a=A, c=col))
         print(H, len(p), len(fc), "sees", A.mean().round(3), "from", p.min(0).round(1), "to", p.max(0).round(1), flush=True)
@@ -158,4 +171,4 @@ if __name__ == "__main__":
     a = picture(f, sys.argv[2]) / 255
     R = (f["rects"] / 100 * len(a)).astype(int)
     much = np.array([a[y0 : y1 + 1, x0 : x1 + 1].mean() * (x1 - x0) * (y1 - y0) / len(a) ** 2 for x0, y0, x1, y1 in R])
-    pickle.dump([tree(f, much, *t) for t in TREES], open(sys.argv[1], "wb"), 4)
+    pickle.dump([tree(f, much, *t) for t in TREES] + [tree(f, much, 1.1, 1.0, 0.0, (0.62, 0.80, 0.46), True)], open(sys.argv[1], "wb"), 4)
