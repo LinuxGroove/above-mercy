@@ -128,10 +128,32 @@ fn rolling(z: f32, s: f32) -> Bit {
     o.here = select(-1.0, min(c.p.x - 130.0, 20.0), t > 6.5);
     return o;
 }
+// well outside the picture, with room for how far the lumps and the next
+// corner along can be from here
+fn unseen(p: vec3<f32>, room: f32) -> bool {
+    let c = view.clip_from_world * vec4(p, 1.0);
+    let m = view.clip_from_world;
+    let w = c.w + room;
+    let x = room * length(vec3(m[0].x, m[1].x, m[2].x));
+    let y = room * length(vec3(m[0].y, m[1].y, m[2].y));
+    return w < 0.0 || abs(c.x) > w + x || abs(c.y) > w + y;
+}
 @vertex
 fn vertex(v: In) -> Out {
     var o: Out;
     if env.broke.x < 0.0 {
+        o.clip = vec4(0.0, 0.0, -1.0, 1.0);
+        return o;
+    }
+    // the sums below are dear, so no corner does them that can't be seen: what's
+    // beside or behind the camera, or hasn't come down the canyon yet
+    let since = env.broke.x;
+    var skip = v.position.z < 0.5 && v.position.y > since + 1.3;
+    if v.position.z > 1.5 {
+        let s = v.position.y;
+        skip = since <= 6.5 || unseen(ridden(since, v.position.x, s).p, 18.0 + 0.05 * s + 30.0 * (1.0 - smoothstep(6.5, 13.0, since)));
+    }
+    if skip {
         o.clip = vec4(0.0, 0.0, -1.0, 1.0);
         return o;
     }
