@@ -102,7 +102,9 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     let nv = max(dot(n, v), 0.02);
     let fr = 0.02 + 0.98 * pow(1.0 - nv, 5.0) / (1.0 + select(11.0, 6.0, flooded) * rough);
     var back = sky_at(sky, sky_sampler, r, 1.0 + rough * 16.0);
-    var s = 2.5 + dist * 0.006;
+    // starting a little differently at every dot, or the steps would show
+    let dot_ = fract(52.9829189 * fract(dot(floor(i.clip.xy) + 5.588 * floor(fract(t * 0.37) * 64.0), vec2(0.06711056, 0.00583715))));
+    var s = (2.5 + dist * 0.006) * (0.86 + 0.28 * dot_);
     var was = 0.0;
     var over = 1.0;
     for (var k = 0; k < 24; k++) {
@@ -113,7 +115,7 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
             // part way back to where it was still over it
             let mid = p + r * mix(was, s, saturate(over / (over + m.a - q.y)));
             let c = land(mid.xz).rgb;
-            back = mix(back, mix(c, m.rgb, 0.4) * vec3(0.62, 0.66, 0.70), smoothstep(0.0, 1.5 + s * rough * 0.5, m.a - q.y + 0.6));
+            back = mix(back, mix(c, m.rgb, select(0.4, 0.95, flooded)) * vec3(0.62, 0.66, 0.70), smoothstep(0.0, 1.5 + s * rough * 0.5, m.a - q.y + 0.6));
             break;
         }
         was = s;

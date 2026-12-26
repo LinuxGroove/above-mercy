@@ -55,8 +55,8 @@ fn thrown(p: vec3<f32>, n: vec3<f32>, id: u32) -> Taken {
     if env.broke.x > 60.0 {
         var s = pcg(id * 31337u + 3u);
         // a few big pieces, and all the rest is bits
-        let size = mix(0.28, 1.0, pow(rnd(&s), 2.5));
-        if rnd(&s) > 0.62 { return adrift(p * size, n, vec3(0.0), id, 0.02, 0.10); }
+        let size = mix(0.45, 1.15, pow(rnd(&s), 2.0));
+        if rnd(&s) > 0.55 { return adrift(p * size, n, vec3(0.0), id, 0.02, 0.10); }
         // most of it has fetched up against whatever still stands in its way
         for (var k = 0; k < 8; k++) {
             let b = 1u + u32(rnd(&s) * 61.99);
@@ -541,17 +541,34 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
     } else if i.make.z < 0.01 {
         c *= 0.82 + 0.36 * worn;
     }
+    if env.broke.x > 60.0 && abs(p.x - 1112.0) < 0.4 && abs(p.z - YM) < 9.3 && p.y > 2.0 && p.y < 4.8 {
+        // the banner's still up at one end, and in ribbons at the other
+        let z = p.z - YM;
+        let rag = noise2(vec2(p.y * 1.3, 4.0)).x * 2.6 + noise2(vec2(p.y * 5.0, z * 0.6)).x * 1.1;
+        if z > 1.6 + rag || p.y < 2.55 + 0.6 * noise2(vec2(z * 0.8, 1.0)).x + 0.35 * noise2(vec2(z * 3.1, 7.0)).x { discard; }
+        c = mix(c, vec3(0.13, 0.095, 0.06), 0.45 + 0.35 * noise2(vec2(z * 0.7, p.y)).x);
+    }
     if i.bite.w > 0.0 {
         // broken off along its courses, raw where it broke
         let q = p - i.bite.xyz;
         let brick = floor(p * vec3(2.2, 6.0, 2.2) + 0.5);
-        let ragged = (noise3(p * 0.42 + 9.0) - 0.5) * 6.5 + (noise3(p * 1.3) - 0.5) * 2.2 + hash2(brick.xy + brick.z * 7.0).x * 0.32;
-        let off = length(q * vec3(1.0, 0.85, 1.0)) - i.bite.w + ragged;
+        let ragged = (noise3(p * 0.34 + 9.0) - 0.5) * 4.2 + (noise3(p * 1.3) - 0.5) * 2.4 + hash2(brick.xy + brick.z * 7.0).x * 0.32;
+        // (more of it from the top, as nothing holds up what's over a hole)
+        let off = length(q * vec3(1.0, 0.85, 1.0)) - i.bite.w + ragged - 0.30 * max(q.y + i.bite.w * 0.7, 0.0);
         if off < 0.0 { discard; }
         c = mix(c, vec3(0.26, 0.15, 0.10) * (0.7 + 0.6 * noise3(p * 5.0)), (1.0 - smoothstep(0.10, 0.55, off)) * 0.8);
         c *= mix(0.55, 1.0, smoothstep(0.0, 2.2, off));
         // no light but what comes in through the hole
         if dot(ng, v) < 0.0 { c = vec3(0.10, 0.085, 0.07) * (0.5 + noise3(p * 0.7)); }
+    }
+    if env.broke.x > 60.0 && p.y > 0.5 && p.y < 16.5 && ng.y > 0.6 {
+        // the flood went over the roofs too, and left its silt lying in the low
+        // places, cracked where it's dried and shining where it hasn't
+        let lies = smoothstep(0.38, 0.62, fbm(vec3(p.x * 0.22, 5.0, p.z * 0.22)) + 0.10 * (fbm(vec3(p.x * 1.6, 2.0, p.z * 1.6)) - 0.5));
+        c = mix(c, vec3(0.165, 0.125, 0.082) * (0.8 + 0.4 * fbm(vec3(p.xz * 2.4, 3.0).xzy)), lies * 0.75);
+        let pool = smoothstep(0.60, 0.66, fbm(vec3(p.x * 0.22, 5.0, p.z * 0.22)));
+        c *= mix(1.0, 0.5, pool);
+        s.rough = mix(s.rough, 0.12, pool);
     }
     if env.broke.x > 60.0 && p.y < 9.9 {
         // everything the water stood over is the color of it, with a line for

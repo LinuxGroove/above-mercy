@@ -29,6 +29,8 @@ fn vertex(v: In) -> Out {
             // a little early, so the two never disagree
             if sort != 0 && env.broke.x + 0.05 > reaches(select(lo.x - 7.0, c.x - 6.0, sort == 3 || sort == 4), c.z) { there = false; }
         }
+        // and the banner hangs in ribbons
+        if env.broke.x > 60.0 && abs(v.position.x - 1112.0) < 0.5 && v.position.y > 1.0 { there = false; }
         // all of it in one spot, which is nothing to draw
         if !there { o.clip = vec4(0.0, 0.0, -1.0, 1.0); }
     }

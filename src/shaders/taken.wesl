@@ -40,12 +40,12 @@ fn afloat(t: f32, z: f32, a: f32, size: f32) -> Afloat {
 // the valley, and turns a little as it goes
 fn adrift(p: vec3<f32>, n: vec3<f32>, c: vec3<f32>, id: u32, deep: f32, tip: f32) -> Taken {
     var s = pcg(id * 9973u + 17u);
-    let raft = floor(rnd(&s) * 64.0);
+    let raft = floor(rnd(&s) * 26.0);
     let h = hash2(vec2(raft, 5.0));
     let k = hash2(vec2(raft, 9.0));
     let t = env.broke.x;
-    let x = 880.0 + fract(h.x + (t - 150.0) * (1.3 + 0.8 * k.x) / 400.0) * 400.0 + gauss(&s) * (5.0 + 9.0 * abs(k.y)) * (1.0 + 3.0 * step(0.75, fract(f32(id) * 0.37)));
-    let z = mix(-290.0, 190.0, fract(h.y + 0.13 * raft)) + gauss(&s) * (2.0 + 2.5 * abs(k.x)) * (1.0 + 5.0 * step(0.75, fract(f32(id) * 0.37)));
+    let x = 880.0 + fract(h.x + (t - 150.0) * (1.3 + 0.8 * k.x) / 400.0) * 400.0 + gauss(&s) * (3.0 + 7.0 * abs(k.y)) * (1.0 + 4.0 * step(0.80, fract(f32(id) * 0.37)));
+    let z = mix(-230.0, 40.0, fract(h.y + 0.13 * raft)) + gauss(&s) * (1.2 + 1.8 * abs(k.x)) * (1.0 + 6.0 * step(0.80, fract(f32(id) * 0.37)));
     let y = low(x) + 19.5 * fallen(t) + deep + 0.05 * sin(t * 0.9 + 9.0 * rnd(&s));
     let axis = normalize(vec3(rnd(&s) - 0.5, 0.15, rnd(&s) - 0.5));
     let yaw = rnd(&s) * 6.28 + 0.12 * sin(t * 0.11 + 6.0 * rnd(&s));

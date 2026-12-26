@@ -20,14 +20,11 @@ const CLIFF_DEPTH: Handle<Shader> = bevy::asset::uuid_handle!("6e0a1f0e-3a43-4c0
 
 /// The scans in the order the bake numbers them, by name (the names are also
 /// what `tools/pack-assets.sh` ships), and which are only boulders.
-const ROCKS: [(&str, bool); 8] = [
+const ROCKS: [(&str, bool); 5] = [
     ("boulder_01", true),
     ("mountainside", false),
     ("namaqualand_boulder_02", true),
     ("namaqualand_boulder_03", true),
-    ("namaqualand_boulder_04", true),
-    ("namaqualand_boulder_06", true),
-    ("namaqualand_cliff_01", false),
     ("namaqualand_cliff_02", false),
 ];
 /// Sizes a scan comes in, and how many times its own radius off the lighter
