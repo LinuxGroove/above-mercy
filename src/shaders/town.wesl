@@ -476,10 +476,24 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
         c = vec3(0.022) * (0.8 + 0.6 * worn);
     } else if kind == 0 && s.rough > 0.45 && max(c.r, c.b) < 0.025 && ng.y > 0.8 {
         // tar and gravel on the roofs
-        let g = scan(p.xz / 1.3, 3);
-        c = mix(vec3(0.045), vec3(0.085, 0.082, 0.076), smoothstep(0.4, 0.6, worn)) * g;
-        let l = lean(p.xz / 1.3, 3);
-        n = normalize(ng + vec3(l.x, 0.0, -l.y) * 0.6);
+        // turned a different way in two sizes, so it never lines up with itself
+        let u1 = p.xz / 1.3;
+        let u2 = vec2(p.x * 0.80 - p.z * 0.60, p.x * 0.60 + p.z * 0.80) / 3.1;
+        let far_ = smoothstep(0.012, 0.05, px);
+        let g = mix(sqrt(scan(u1, 3) * scan(u2, 3)), vec3(0.72), far_ * 0.85);
+        c = mix(vec3(0.045), vec3(0.085, 0.082, 0.076), smoothstep(0.35, 0.65, worn)) * g;
+        // laid in strips a metre wide, lapped and tarred, some newer than others
+        let strip = p.z / 1.02 + 0.03 * noise2(p.xz * 0.6).x;
+        let which = hash2(vec2(floor(strip), floor(p.x / 9.3 + hash2(vec2(floor(strip), 3.0)).x)));
+        c *= 0.86 + 0.28 * which.x;
+        let seam = (0.5 - abs(fract(strip) - 0.5)) * 1.02;
+        c *= 1.0 - 0.45 * (1.0 - smoothstep(0.02, 0.05 + px, seam)) * saturate(0.05 / px);
+        // dirt left where rain stood, with a pale line round it
+        let stood = fbm(vec3(p.x * 0.22, 5.0, p.z * 0.22));
+        c = mix(c, vec3(0.115, 0.102, 0.085), 0.55 * smoothstep(0.50, 0.585, stood));
+        c *= 1.0 + 0.5 * smoothstep(0.012, 0.0, abs(stood - 0.50));
+        let l = lean(u1, 3);
+        n = normalize(ng + vec3(l.x, 0.0, -l.y) * 0.6 * (1.0 - far_));
         s.rough = mix(0.9, 0.15, smoothstep(0.58, 0.64, fbm(p * vec3(0.22, 0.0, 0.22) + 5.0)));
     } else if i.make.z < 0.01 {
         c *= 0.82 + 0.36 * worn;
