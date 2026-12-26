@@ -449,7 +449,7 @@ pub fn plugin(app: &mut App) {
         let _ = shaders.insert(&RUBBLE, shader("rubble.wesl", include_str!("shaders/rubble.wesl")));
         let _ = shaders.insert(&TORRENT, shader_with("torrent.wesl", include_str!("shaders/torrent.wesl"), &[("flood.wesl", FLOOD)]));
     }
-    app.add_systems(Startup, build).add_systems(Update, (watch, sizes));
+    app.add_systems(Startup, build).add_systems(Update, (go_on, watch, sizes).chain());
 }
 
 fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut rubble: ResMut<Assets<RubbleMaterial>>, mut torrent: ResMut<Assets<TorrentMaterial>>, mut images: ResMut<Assets<Image>>, maps: Res<Maps>, env: Res<Env>, front: Res<Front>) {
@@ -488,12 +488,30 @@ fn sizes(cam: Query<&Transform, With<Camera3d>>, mut sheets: Query<(&mut Mesh3d,
 }
 
 /// Runs the break on once the wall has nothing left.
+pub fn go_on(time: Res<Time>, already: Option<Res<Already>>, mut wall: ResMut<Wall>, mut breach: ResMut<Breach>) {
+    if wall.over() {
+        match &mut breach.since {
+            Some(s) => *s += time.delta_secs(),
+            None => {
+                // the side with the worst of it
+                let lean: f32 = wall.leaks.iter().map(|l| l.at.x.clamp(-60.0, 60.0) * l.power).sum();
+                *breach = Breach { since: Some(already.map_or(0.0, |a| a.0)), side: if lean < 0.0 { -1.0 } else { 1.0 } };
+            }
+        }
+    }
+    let Some(since) = breach.since else { return };
+    // a leak goes with the wall it came through
+    let side = breach.side;
+    wall.leaks.retain(|l| {
+        let at = Vec2::new(l.at.x * side, l.at.y);
+        at.y < sill(at.x) || goes(at) > since
+    });
+}
+
+/// Shows it.
 #[allow(clippy::too_many_arguments)]
 fn watch(
-    time: Res<Time>,
-    already: Option<Res<Already>>,
-    mut wall: ResMut<Wall>,
-    mut breach: ResMut<Breach>,
+    breach: Res<Breach>,
     mut env: ResMut<Env>,
     parts: Res<Parts>,
     mut rubble: ResMut<Assets<RubbleMaterial>>,
@@ -502,19 +520,6 @@ fn watch(
     mut frames: Local<u32>,
 ) {
     *frames += 1;
-    if wall.over() {
-        match &mut breach.since {
-            Some(s) => *s += time.delta_secs(),
-            None => {
-                // the side with the worst of it
-                let lean: f32 = wall.leaks.iter().map(|l| l.at.x.clamp(-60.0, 60.0) * l.power).sum();
-                *breach = Breach { since: Some(already.map_or(0.0, |a| a.0)), side: if lean < 0.0 { -1.0 } else { 1.0 } };
-                for mut v in &mut waits {
-                    *v = Visibility::Inherited;
-                }
-            }
-        }
-    }
     let Some(since) = breach.since else {
         if env.broke.x >= 0.0 || *frames == 90 {
             env.broke = Vec4::new(-1.0, 1.0, 0.0, 0.0);
@@ -524,13 +529,12 @@ fn watch(
         }
         return;
     };
+    if env.broke.x < 0.0 {
+        for mut v in &mut waits {
+            *v = Visibility::Inherited;
+        }
+    }
     env.broke = Vec4::new(since, breach.side, 0.0, 0.0);
-    // a leak goes with the wall it came through
-    let side = breach.side;
-    wall.leaks.retain(|l| {
-        let at = Vec2::new(l.at.x * side, l.at.y);
-        at.y < sill(at.x) || goes(at) > since
-    });
     if let Some(mut m) = rubble.get_mut(&parts.rubble) {
         m.env = *env;
     }

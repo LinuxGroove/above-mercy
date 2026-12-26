@@ -19,7 +19,7 @@ pub const PARTS: usize = 16;
 
 /// When each engine lights after the pack is switched on, in seconds: the
 /// inner pair, then the outer.
-const LIGHTS: [f32; 4] = [0.75, 0.95, 1.45, 1.6];
+pub const LIGHTS: [f32; 4] = [0.75, 0.95, 1.45, 1.6];
 /// How long full stick has to be held before the afterburners light.
 const HOLD: f32 = 1.1;
 
@@ -135,6 +135,11 @@ impl Pack {
 
     /// How hard an engine burns, against how hard it's asked to, and how cold
     /// it still is: it lights with a bang, orange, and settles to blue.
+    /// Whether the afterburners are on, or on their way in.
+    pub fn boosting(&self) -> bool {
+        self.held > HOLD
+    }
+
     pub fn lit(&self, engine: usize) -> (f32, f32) {
         let t = self.on - LIGHTS[engine];
         if t < 0.0 {

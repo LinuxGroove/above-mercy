@@ -21,6 +21,8 @@ bytemuck = { version = "1", features = ["derive"] }
 half = { version = "2", features = ["bytemuck"] }
 image = { version = "*", default-features = false, features = ["jpeg", "png"] }
 zstd = "0.13"
+lewton = "0.10"
+rodio = { version = "0.22", default-features = false }
 wgpu = { version = "30", default-features = false }
 
 [profile.dev]

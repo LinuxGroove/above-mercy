@@ -26,6 +26,8 @@ dependencies = [
  "bytemuck",
  "half",
  "image",
+ "lewton",
+ "rodio",
  "wgpu",
  "zstd",
 ]

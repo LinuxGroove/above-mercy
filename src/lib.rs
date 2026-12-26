@@ -11,12 +11,14 @@ mod hud;
 mod load;
 mod look;
 mod mayhem;
+mod mixer;
 mod pack;
 mod pause;
 mod people;
 mod pilot;
 mod smooth;
 mod solid;
+mod sound;
 mod story;
 mod surfaces;
 mod touch;
@@ -129,6 +131,14 @@ pub fn run() {
         let every = if num("rate", 30.0) > 45.0 { 1 } else { 2 };
         film::Film { to, frames: (num("seconds", 24.0) * 60.0) as u32 / every, every, from: num("from", 0.0), target: default() }
     });
+    // only what there is to hear, as fast as it goes: --listen=sound.wav
+    if let Some(to) = opt("listen") {
+        let start = opt("scene").and_then(|s| story::named(&s)).unwrap_or((story::Scene::Flying, 0.0));
+        let seconds = opt("seconds").and_then(|v| v.parse().ok()).unwrap_or(60.0);
+        let from = opt("from").and_then(|v| v.parse().ok()).unwrap_or(0.0);
+        let film = film::Film { to, frames: (seconds * 60.0) as u32, every: 1, from, target: default() };
+        return sound::alone(film, asked, wall, broken, start, seed);
+    }
     let plays = asked.shot.is_none() && bench.is_none();
     let hud = asked.shot.is_none() || args.iter().any(|a| a == "--hud");
     let mut app = App::new();
@@ -192,6 +202,10 @@ pub fn run() {
         .add_systems(Startup, camera)
         .add_systems(Update, shot.run_if(|a: Res<Asked>, f: Option<Res<film::Film>>| a.shot.is_some() && f.is_none()))
         .add_systems(Update, film::roll.run_if(resource_exists::<film::Film>));
+    app.insert_resource(sound::Volume::read());
+    if plays || film.is_some() {
+        sound::plugin(&mut app, film.is_some());
+    }
     if let Some(s) = broken {
         app.insert_resource(breach::Already(s));
     }

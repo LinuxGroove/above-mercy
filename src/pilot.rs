@@ -396,7 +396,7 @@ fn turned(p: &Pilot) -> Quat {
     Quat::from_rotation_y(p.look.x - 4f32.to_radians()) * Quat::from_rotation_x(-p.lean.x) * Quat::from_rotation_z(-p.lean.y)
 }
 
-fn follow(pilot: Res<Pilot>, time: Res<Time>, mut cams: Query<&mut Transform, With<Camera3d>>, mut soft: Local<Option<Vec3>>) {
+pub fn follow(pilot: Res<Pilot>, time: Res<Time>, mut cams: Query<&mut Transform, With<Camera3d>>, mut soft: Local<Option<Vec3>>) {
     if pilot.posed {
         return;
     }

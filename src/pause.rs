@@ -10,6 +10,7 @@ use bevy::window::{AppLifecycle, CursorGrabMode, CursorOptions, PrimaryWindow, W
 
 use crate::hints::{self, Hands};
 use crate::hud::Fonts;
+use crate::sound::{S, Sound, Volume};
 use crate::story::Story;
 use crate::touch::Scale;
 
@@ -23,16 +24,21 @@ pub struct ByTouch;
 #[derive(Component)]
 struct Page;
 
+/// How loud it is, in words.
+#[derive(Component)]
+struct Level;
+
 /// A line of the menu.
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
 enum Line {
     KeepFlying,
     StartOver,
+    Sound,
     Quit,
 }
 
 impl Line {
-    const ALL: [Line; 3] = [Line::KeepFlying, Line::StartOver, Line::Quit];
+    const ALL: [Line; 4] = [Line::KeepFlying, Line::StartOver, Line::Sound, Line::Quit];
 
     fn next(self, by: isize) -> Line {
         Line::ALL[(self as isize + by).rem_euclid(Line::ALL.len() as isize) as usize]
@@ -44,6 +50,8 @@ impl Line {
         match self {
             Line::KeepFlying => ("Keep flying", Some(["Esc", "Start"])),
             Line::StartOver => ("Start over", None),
+            // `level` writes how loud it is
+            Line::Sound => ("Sound", None),
             Line::Quit => ("Quit", Some(["Q", "View"])),
         }
     }
@@ -62,7 +70,7 @@ pub fn plugin(app: &mut App) {
         .insert_resource(At { line: Line::KeepFlying, down: None })
         .add_systems(Startup, build)
         .add_systems(PreUpdate, press.after(bevy::input::InputSystems))
-        .add_systems(Update, (hold, mark).chain())
+        .add_systems(Update, (hold, mark, level).chain())
         // after everything else, so what chose a line does nothing in the game
         .add_systems(Last, choose);
 }
@@ -93,6 +101,12 @@ fn build(mut commands: Commands, fonts: Res<Fonts>, touch: Option<Res<ByTouch>>)
                         BackgroundColor(Color::NONE),
                     ))
                     .with_children(|r| {
+                        if line == Line::Sound {
+                            r.spawn(says("-", &fonts.bold, size));
+                            r.spawn((Level, says(what, &fonts.bold, size)));
+                            r.spawn(says("+", &fonts.bold, size));
+                            return;
+                        }
                         r.spawn(says(what, &fonts.bold, size));
                         if let Some([key, pad]) = short.filter(|_| touch.is_none()) {
                             hints::either(r, key, pad, &fonts);
@@ -161,14 +175,19 @@ fn hold(paused: Res<Paused>, mut time: ResMut<Time<Virtual>>, mut at: ResMut<At>
     }
 }
 
-/// Which way the menu is being moved, and whether the line it's on is chosen.
-fn moved(keys: &ButtonInput<KeyCode>, pads: &Query<&Gamepad>, pushed: &mut bool) -> (isize, bool) {
-    let was = std::mem::replace(pushed, pads.iter().any(|p| p.left_stick().y.abs() > if *pushed { 0.3 } else { 0.6 }));
-    let stick = if *pushed && !was { pads.iter().map(|p| p.left_stick().y).sum() } else { 0.0f32 };
+/// Which way the menu is being moved, down and to the right, and whether the
+/// line it's on is chosen.
+fn moved(keys: &ButtonInput<KeyCode>, pads: &Query<&Gamepad>, pushed: &mut bool) -> (isize, isize, bool) {
+    let was = std::mem::replace(pushed, pads.iter().any(|p| p.left_stick().abs().max_element() > if *pushed { 0.3 } else { 0.6 }));
+    // one way at a time: the one it's pushed furthest
+    let push: Vec2 = if *pushed && !was { pads.iter().map(|p| p.left_stick()).sum() } else { Vec2::ZERO };
+    let (stick, side) = if push.y.abs() >= push.x.abs() { (push.y, 0.0) } else { (0.0, push.x) };
     let pad = |b| pads.iter().any(|p| p.just_pressed(b));
     let up = keys.any_just_pressed([KeyCode::ArrowUp, KeyCode::KeyW]) || pad(GamepadButton::DPadUp) || stick > 0.0;
     let down = keys.any_just_pressed([KeyCode::ArrowDown, KeyCode::KeyS]) || pad(GamepadButton::DPadDown) || stick < 0.0;
-    (down as isize - up as isize, keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space]) || pad(GamepadButton::South))
+    let left = keys.any_just_pressed([KeyCode::ArrowLeft, KeyCode::KeyA]) || pad(GamepadButton::DPadLeft) || side < 0.0;
+    let right = keys.any_just_pressed([KeyCode::ArrowRight, KeyCode::KeyD]) || pad(GamepadButton::DPadRight) || side > 0.0;
+    (down as isize - up as isize, right as isize - left as isize, keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space]) || pad(GamepadButton::South))
 }
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -183,6 +202,7 @@ fn choose(
     story: Option<ResMut<Story>>,
     mut exit: MessageWriter<AppExit>,
     (mut pushed, mut pointed): (Local<bool>, Local<Option<Vec2>>),
+    (volume, sound): (Option<ResMut<Volume>>, Option<Res<Sound>>),
 ) {
     if !paused.0 {
         touches.clear();
@@ -190,9 +210,16 @@ fn choose(
     }
     // what a finger or the pointer is over, in the window's own points
     let under = |p: Vec2| lines.iter().find(|(_, n, t)| n.contains_point(**t, p / n.inverse_scale_factor())).map(|l| *l.0);
-    let (by, mut chosen) = moved(&keys, &pads, &mut pushed);
+    // which half of a line: less on the left and more on the right
+    let half = |p: Vec2| lines.iter().find(|(_, n, t)| n.contains_point(**t, p / n.inverse_scale_factor())).map_or(1, |(_, n, t)| if p.x / n.inverse_scale_factor() < t.translation.x { -1 } else { 1 });
+    let (was, (by, mut turned, mut chosen)) = (at.line, moved(&keys, &pads, &mut pushed));
     if by != 0 {
         at.line = at.line.next(by);
+    }
+    if at.line != Line::Sound {
+        turned = 0;
+    } else if std::mem::take(&mut chosen) {
+        turned = 1;
     }
     if touch.is_some() {
         let scale = scale.map_or(1.0, |s| s.0);
@@ -202,7 +229,7 @@ fn choose(
                 TouchPhase::Started => at.down = on,
                 // slid off it, so it isn't meant any more
                 TouchPhase::Moved if on != at.down => at.down = None,
-                TouchPhase::Ended if on.is_some() && on == at.down => (at.line, chosen) = (on.unwrap(), true),
+                TouchPhase::Ended if on.is_some() && on == at.down => (at.line, chosen, turned) = (on.unwrap(), true, half(t.position * scale)),
                 TouchPhase::Ended | TouchPhase::Canceled => at.down = None,
                 _ => {}
             }
@@ -220,13 +247,34 @@ fn choose(
         if mouse.just_released(MouseButton::Left)
             && let Some(l) = at.down.take().filter(|l| on == Some(*l))
         {
-            (at.line, chosen) = (l, true);
+            (at.line, chosen, turned) = (l, true, half(p));
         }
     }
-    if !chosen {
+    let says = |clip| {
+        if let Some(s) = &sound {
+            s.menu(clip);
+        }
+    };
+    if at.line == Line::Sound {
+        if let Some(mut v) = volume.filter(|_| turned != 0) {
+            let to = Volume((v.0 as isize + turned).clamp(0, 10) as u8);
+            if v.set_if_neq(to) {
+                to.keep();
+            }
+            // so you hear how loud that is
+            says(S::choose);
+        }
         return;
     }
+    if !chosen {
+        if at.line != was {
+            says(S::move_);
+        }
+        return;
+    }
+    says(S::choose);
     match at.line {
+        Line::Sound => {}
         Line::KeepFlying => paused.0 = false,
         Line::StartOver => {
             paused.0 = false;
@@ -235,6 +283,14 @@ fn choose(
             }
         }
         Line::Quit => quit(&mut exit),
+    }
+}
+
+/// Says how loud it is.
+fn level(volume: Option<Res<Volume>>, mut texts: Query<&mut Text, With<Level>>) {
+    let Some(v) = volume else { return };
+    for mut t in &mut texts {
+        t.set_if_neq(Text(if v.0 == 0 { "Sound off".into() } else { format!("Sound {}", v.0) }));
     }
 }
 
@@ -296,8 +352,9 @@ mod tests {
     #[test]
     fn keys_go_round_the_menu_and_quit() {
         let mut app = menu(false);
-        key(&mut app, KeyCode::ArrowDown);
-        key(&mut app, KeyCode::ArrowDown);
+        for _ in 0..3 {
+            key(&mut app, KeyCode::ArrowDown);
+        }
         assert_eq!(app.world().resource::<At>().line, Line::Quit);
         key(&mut app, KeyCode::ArrowDown);
         assert_eq!(app.world().resource::<At>().line, Line::KeepFlying);
@@ -310,13 +367,13 @@ mod tests {
     #[test]
     fn a_tap_quits_and_a_slip_does_not() {
         let mut app = menu(true);
-        finger(&mut app, TouchPhase::Started, 150.0);
+        finger(&mut app, TouchPhase::Started, 210.0);
         assert!(!quits(&app), "only once the finger lifts");
         finger(&mut app, TouchPhase::Moved, 90.0);
         finger(&mut app, TouchPhase::Ended, 90.0);
         assert!(!quits(&app) && app.world().resource::<Paused>().0, "it slid onto another line");
-        finger(&mut app, TouchPhase::Started, 150.0);
-        finger(&mut app, TouchPhase::Ended, 150.0);
+        finger(&mut app, TouchPhase::Started, 210.0);
+        finger(&mut app, TouchPhase::Ended, 210.0);
         assert!(quits(&app));
     }
 
