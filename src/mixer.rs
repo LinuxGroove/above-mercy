@@ -63,6 +63,8 @@ pub struct Desk {
     pub held: bool,
     /// Stop everything at once, for a new flight.
     pub hush: bool,
+    /// A hard cut: everything stops dead, echoes too.
+    pub cut: bool,
 }
 
 struct Voice {
@@ -79,6 +81,8 @@ struct Voice {
     street: bool,
     menu: bool,
     ending: bool,
+    /// Ending at a hard cut.
+    cut: bool,
 }
 
 /// Four samples round a place, joined smoothly.
@@ -125,6 +129,13 @@ impl Walls {
             slap_low: [0.0; 2],
             before: (before * R) as usize,
         }
+    }
+
+    fn empty(&mut self) {
+        self.lines.iter_mut().for_each(|l| l.fill(0.0));
+        self.came.fill(0.0);
+        self.low = [0.0; 8];
+        self.slap_low = [0.0; 2];
     }
 
     fn step(&mut self, x: f32) -> [f32; 2] {
@@ -176,9 +187,10 @@ struct Limiter {
     gain: f32,
 }
 
-const CEILING: f32 = 0.89;
+/// Under 0.89 (-1 dB) with room for what a converter makes between samples.
+const CEILING: f32 = 0.82;
 /// Over this the level is leaned on gently, as a film's mix is.
-const KNEE: f32 = 0.34;
+const KNEE: f32 = 0.5;
 
 impl Limiter {
     fn step(&mut self, x: [f32; 2], slow: &mut f32) -> [f32; 2] {
@@ -207,7 +219,10 @@ pub struct Mixer {
     street: Walls,
     limiter: Limiter,
     slow: f32,
-    rumble: [f32; 2],
+    rumble: [[f32; 2]; 2],
+    /// How much of the echoes is let out, and whether they're being stopped.
+    echoes: f32,
+    choke: bool,
     volume: f32,
     to_volume: f32,
     held: bool,
@@ -227,7 +242,9 @@ impl Mixer {
             street: Walls::new([0.0197, 0.0233, 0.0271, 0.0307, 0.0353, 0.0397, 0.0439, 0.0499], 1.25, 3600.0, 0.012, &[(0.058, 0.30, -0.9), (0.071, 0.28, 0.9), (0.133, 0.16, 0.5), (0.162, 0.14, -0.5)]),
             limiter: Limiter { late: vec![[0.0; 2]; 256], need: vec![1.0; 256], at: 0, gain: 1.0 },
             slow: 0.0,
-            rumble: [0.0; 2],
+            rumble: [[0.0; 2]; 2],
+            echoes: 1.0,
+            choke: false,
             volume: 0.0,
             to_volume: 1.0,
             held: false,
@@ -245,10 +262,14 @@ impl Mixer {
         if std::mem::take(&mut d.hush) {
             self.voices.iter_mut().for_each(|v| v.ending = true);
         }
+        if std::mem::take(&mut d.cut) {
+            self.voices.iter_mut().filter(|v| !v.menu).for_each(|v| (v.ending, v.cut) = (true, true));
+            self.choke = true;
+        }
         let street = d.street;
         for s in std::mem::take(&mut d.shots) {
             if let Some(Some(clip)) = d.clips.get(s.clip) {
-                self.voices.push(Voice { key: None, clip: clip.clone(), at: 0.0, rate: s.rate, to_rate: s.rate, now: s.heard, to: s.heard, wait: (s.wait.max(0.0) * R) as u32, low: [0.0; 2], street, menu: s.menu, ending: false });
+                self.voices.push(Voice { key: None, clip: clip.clone(), at: 0.0, rate: s.rate, to_rate: s.rate, now: s.heard, to: s.heard, wait: (s.wait.max(0.0) * R) as u32, low: [0.0; 2], street, menu: s.menu, ending: false, cut: false });
             }
         }
         // too many at once is only noise: the quietest go
@@ -273,7 +294,7 @@ impl Mixer {
                         // each starts somewhere of its own, so two of the
                         // same never sound as one
                         let at = (l.key.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40) as f64 / (1u64 << 24) as f64 * clip.samples.len() as f64;
-                        self.voices.push(Voice { key: Some(l.key), clip: clip.clone(), at, rate: l.rate, to_rate: l.rate, now: Heard { left: 0.0, right: 0.0, ..l.heard }, to: l.heard, wait: 0, low: [0.0; 2], street, menu: false, ending: false });
+                        self.voices.push(Voice { key: Some(l.key), clip: clip.clone(), at, rate: l.rate, to_rate: l.rate, now: Heard { left: 0.0, right: 0.0, ..l.heard }, to: l.heard, wait: 0, low: [0.0; 2], street, menu: false, ending: false, cut: false });
                     }
                 }
             }
@@ -296,7 +317,7 @@ impl Mixer {
         for v in self.voices.iter_mut().filter(|v| v.menu || !still) {
             let was = v.now;
             let to = if v.ending { Heard { left: 0.0, right: 0.0, echo: 0.0, ..v.to } } else { v.to };
-            let slow = if v.ending { 1.0 - (-dt / 0.15).exp() } else { ease };
+            let slow = if v.cut { 1.0 - (-dt / 0.012).exp() } else if v.ending { 1.0 - (-dt / 0.15).exp() } else { ease };
             v.now = Heard { left: was.left + (to.left - was.left) * slow, right: was.right + (to.right - was.right) * slow, dull: was.dull + (to.dull - was.dull) * ease, echo: was.echo + (to.echo - was.echo) * slow };
             v.rate += (v.to_rate - v.rate) * ease;
             let soft = 1.0 - (-std::f32::consts::TAU * v.now.dull.clamp(20.0, 20_000.0) / R).exp();
@@ -325,15 +346,23 @@ impl Mixer {
             }
         }
         self.voices.retain(|v| if v.key.is_some() { !v.ending || v.now.left + v.now.right > 1e-5 } else { v.at < v.clip.samples.len() as f64 && (!v.ending || v.now.left + v.now.right > 1e-5) });
+        if self.choke && self.echoes < 1e-3 {
+            self.choke = false;
+            self.canyon.empty();
+            self.street.empty();
+        }
         for i in 0..BLOCK {
             let (a, b) = if still { Default::default() } else { (self.canyon.step(canyon[i]), self.street.step(street[i])) };
+            self.echoes += (if self.choke { 0.0 } else { 1.0 } - self.echoes) * 0.002;
             self.open += (open - self.open) * 0.0004;
             self.volume += (self.to_volume - self.volume) * 0.0005;
-            let mut x = [0, 1].map(|s| (self.out[i * 2 + s] + a[s] + b[s]) * self.open + menu[i * 2 + s]);
+            let mut x = [0, 1].map(|s| (self.out[i * 2 + s] + (a[s] + b[s]) * self.echoes) * self.open + menu[i * 2 + s]);
             // nothing under what speakers can move
-            for (r, x) in self.rumble.iter_mut().zip(&mut x) {
-                *r += (*x - *r) * 0.0026;
-                *x -= *r;
+            for r in &mut self.rumble {
+                for (r, x) in r.iter_mut().zip(&mut x) {
+                    *r += (*x - *r) * 0.0025;
+                    *x -= *r;
+                }
             }
             let y = self.limiter.step(x, &mut self.slow);
             self.out[i * 2] = y[0] * self.volume;

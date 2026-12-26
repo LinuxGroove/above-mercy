@@ -52,7 +52,7 @@ tools/bake/all.sh WORK 40                              # bakes the light, meshes
 | `src/water.rs` | Leaks as jets: the mist worked out in a grid each frame, and up to 1.5 million spray quads placed by the vertex shader |
 | `src/air.rs`, `src/smooth.rs` | Haze and light shafts, the film grade, and gathering frames into smooth edges |
 | `src/mixer.rs` | The mixing desk, with nothing of the game in it: loops and single sounds, each with a level for each ear, dullness, a delay and an echo, and one mix out. The speakers and a film's `sound.wav` get the same one |
-| `src/sound.rs`, `tools/sound/`, `assets/sound/` | What is heard: each frame it works out every sound from the game's state and from where the camera is (near is louder and brighter, far comes later, as sound does). `make.py` makes the eighty clips from 105 Freesound recordings; everyone whose license asks is named on the pause page, which a test checks |
+| `src/sound.rs`, `tools/sound/`, `assets/sound/` | What is heard: each frame it works out every sound from the game's state and from where the camera is (near is louder and brighter, far comes later, as sound does). `make.py` makes its 104 clips from 117 Freesound recordings; everyone whose license asks is named on the pause page, which a test checks |
 | `src/hud.rs` | The clock, people out, dam strength, grout |
 | `src/pause.rs` | Pausing and its menu (Keep flying, Sound, Start over, Quit), F11, and holding the mouse. A line is chosen in `Last`, so the press that chose it does nothing in the game |
 | `src/touch.rs`, `touch/glass.rs` | Playing by touch, as in Potluck: two sticks with glass buttons round them, into `Sticks` |

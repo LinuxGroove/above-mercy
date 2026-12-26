@@ -36,12 +36,13 @@ clips! {
     // water
     weep gush falls river torrent sub lap
     // the dam
-    crack1 crack2 crack3 crack4 tick1 tick2 tick3 tick4 tick5 groan1 groan2 groan3 rubble1 rubble2 rubble3 rumble
+    crack1 crack2 crack3 crack4 tick1 tick2 tick3 tick4 tick5 tick6 tick7 tick8 tick9 tick10 tick11 tick12 tick13 tick14 tick15 crackle groan1 groan2 groan3 rubble1 rubble2 rubble3 rumble
     burst slab1 slab2 slab3 slab4
     // Mercy
     morning bell siren panic1 panic2 cry1 cry2 cry3 cry4 cry5 cry6 cry7 cry8 feet
     engine1 engine2 engine3 skid1 skid2 skid3 horn1 horn2 horn3 blare crash1 crash2 crash3 crash4 glass1 glass2 glass3
     split1 split2 split3 split4 fall1 fall2 after
+    hiss plunge1 plunge2 plunge3 tower over step1 step2 step3 step4 step5 step6 shoe1 shoe2 murmur
     // the menu
     move_ choose
 }
@@ -56,6 +57,7 @@ const SIREN: Vec3 = Vec3::new(1128.0, 12.0, -118.0);
 struct Ears {
     at: Vec3,
     right: Vec3,
+    ahead: Vec3,
 }
 
 impl Ears {
@@ -64,19 +66,36 @@ impl Ears {
     fn hear(&self, at: Vec3, near: f32, loud: f32) -> (Heard, f32) {
         let gap = at - self.at;
         let d = gap.length();
-        let side = (gap.dot(self.right) / d.max(0.01)) * (d / (d + near * 0.5));
-        let v = loud * near / d.max(near);
+        let side = (gap.dot(self.right) / d.max(0.01)) * (d / (d + near.min(60.0) * 0.5));
+        // what's behind the camera is a little further from the story
+        let back = (-gap.dot(self.ahead) / d.max(0.01)).max(0.0) * (d / (d + 6.0));
+        let v = loud * near / d.max(near) * (1.0 - 0.4 * back);
         // the air takes the high notes first
-        let dull = 15_000.0 * (-d / 320.0).exp() + 700.0;
+        let dull = (15_000.0 * (-d / 320.0).exp() + 700.0) * (1.0 - 0.5 * back);
         // a voice across the canyon is mostly its echo
         let echo = 0.10 + 0.55 * (d / (d + 160.0));
-        (Heard { left: v * ((1.0 - 0.82 * side) * 0.5).sqrt(), right: v * ((1.0 + 0.82 * side) * 0.5).sqrt(), dull, echo }, d / SOUND)
+        (Heard { left: v * ((1.0 - 0.92 * side) * 0.5).sqrt(), right: v * ((1.0 + 0.92 * side) * 0.5).sqrt(), dull, echo }, d / SOUND)
+    }
+
+    /// 1 for what's in the picture, down to 0 for what isn't.
+    fn seen(&self, at: Vec3) -> f32 {
+        smooth(0.62, 0.90, (at - self.at).normalize_or_zero().dot(self.ahead))
     }
 }
+
+/// Concrete cracking, small.
+const TICKS: [S; 15] = [S::tick1, S::tick2, S::tick3, S::tick4, S::tick5, S::tick6, S::tick7, S::tick8, S::tick9, S::tick10, S::tick11, S::tick12, S::tick13, S::tick14, S::tick15];
 
 /// Close by, or everywhere: no side, no distance.
 fn here(loud: f32, side: f32, dull: f32) -> Heard {
     Heard { left: loud * ((1.0 - side) * 0.5).sqrt(), right: loud * ((1.0 + side) * 0.5).sqrt(), dull, echo: 0.04 }
+}
+
+/// As loud as it was, but set to one side: how the two halves of something
+/// wider than the ears can place are kept apart.
+fn aside(h: Heard, side: f32) -> Heard {
+    let v = h.left.hypot(h.right);
+    Heard { left: v * ((1.0 - side) * 0.5).sqrt(), right: v * ((1.0 + side) * 0.5).sqrt(), ..h }
 }
 
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
@@ -135,7 +154,32 @@ pub struct Sound {
     splits: f32,
     /// How long before each car may be heard on its brakes again.
     skids: Vec<f32>,
-    last: [Option<S>; 4],
+    /// Seconds since the last great crack was heard (under 0, until it is):
+    /// everything steady steps back for it.
+    dip: f32,
+    /// The same since the wall last groaned.
+    lean: f32,
+    /// Until the next bit of a crack may be heard, how many are running, and
+    /// until the next block reaches the water.
+    tick: f32,
+    crackle: f32,
+    plunge: f32,
+    /// When the water makes room for the tower.
+    room: f32,
+    /// How dark it was, and is.
+    dark: f32,
+    darker: f32,
+    /// Seconds into the scene, round the siren, and since the water had it.
+    t: f32,
+    siren: f32,
+    sunk: f32,
+    /// Until each of the nearest runners' next step.
+    steps: [f32; 5],
+    /// Which gear each car is in, and the crashes just now: when, where, how bad.
+    gears: Vec<u8>,
+    hits: Vec<(f32, Vec3, f32)>,
+    /// What `pick` has picked, the latest last.
+    last: Vec<S>,
     /// Writes down everything that sounds (`--told` with `--listen`).
     told: bool,
 }
@@ -159,7 +203,21 @@ impl Sound {
             horns: 0.0,
             splits: 0.0,
             skids: vec![],
-            last: [None; 4],
+            dip: 9.0,
+            lean: 9.0,
+            tick: 0.0,
+            crackle: 0.0,
+            plunge: 0.0,
+            room: -9.0,
+            dark: 0.0,
+            darker: 0.0,
+            t: 0.0,
+            siren: 0.0,
+            sunk: 0.0,
+            steps: [0.05, 0.13, 0.20, 0.27, 0.31],
+            gears: vec![],
+            hits: vec![],
+            last: vec![],
             told: std::env::args().any(|a| a == "--told"),
         }
     }
@@ -171,28 +229,29 @@ impl Sound {
         }
     }
 
-    /// One of several like it, and never the one that was picked last.
+    /// One of several like it, and never one of those picked lately.
     fn pick<const N: usize>(&mut self, of: [S; N]) -> S {
         let mut k = (self.dice.f() * N as f32) as usize % N;
-        if self.last.contains(&Some(of[k])) {
+        let lately: Vec<S> = self.last.iter().rev().filter(|l| of.contains(l)).take(N / 2).copied().collect();
+        while lately.contains(&of[k]) {
             k = (k + 1) % N;
         }
-        self.last.rotate_left(1);
-        self.last[3] = Some(of[k]);
+        self.last.retain(|l| *l != of[k]);
+        self.last.push(of[k]);
         of[k]
     }
 
     /// The jetpack and what it does to the air.
-    fn pack(&mut self, says: &mut Says, pilot: &Pilot, shock: f32) {
+    fn pack(&mut self, says: &mut Says, pilot: &Pilot) {
         let p = &pilot.pack;
         let (thrust, boost) = (pilot.thrust, p.boost);
         let up = smooth(0.0, 2.2, p.on);
         let lit = if p.on > 0.75 { 1.0 } else { 0.0 };
-        says.on(1, S::whine, here(0.050 * up * shock, 0.12, 11_000.0), 0.45 + 0.42 * up + 0.16 * thrust + 0.16 * boost);
+        says.on(1, S::whine, here(up * (0.028 + 0.016 * thrust + 0.012 * boost), 0.12, 9_000.0), 0.45 + 0.42 * up + 0.16 * thrust + 0.16 * boost);
         // two of them, a little apart, for the engines either side
-        for (k, side) in [-0.45, 0.45].into_iter().enumerate() {
-            says.on(2 + k as u64, S::roar, here(lit * shock * (0.055 + 0.13 * (thrust - 0.55).max(0.0) + 0.05 * boost), side, 1500.0 + 4200.0 * thrust + 4000.0 * boost), 0.84 + 0.20 * thrust + 0.03 * k as f32);
-            says.on(4 + k as u64, S::burner, here(shock * 0.20 * boost, side * 1.2, 9000.0), 0.95 + 0.06 * k as f32);
+        for (k, side) in [-0.62, 0.62].into_iter().enumerate() {
+            says.on(2 + k as u64, S::roar, here(lit * (0.095 + 0.13 * (thrust - 0.55).max(0.0) + 0.05 * boost), side, 1500.0 + 4200.0 * thrust + 4000.0 * boost), 0.84 + 0.20 * thrust + 0.03 * k as f32);
+            says.on(4 + k as u64, S::burner, here(0.20 * boost, side * 1.4, 9000.0), 0.95 + 0.06 * k as f32);
         }
         // each engine lights with a bang as it's switched on
         for (k, at) in crate::pack::LIGHTS.into_iter().enumerate() {
@@ -215,8 +274,8 @@ impl Sound {
             self.puffs[k] = on;
         }
         let fast = pilot.vel.length();
-        says.on(6, S::wind, here(0.012 + 0.11 * (fast / 30.0).powi(2).min(1.4), -0.35, 700.0 + 260.0 * fast), 0.8 + fast * 0.012);
-        says.on(7, S::wind, here(0.012 + 0.11 * (fast / 30.0).powi(2).min(1.4), 0.35, 700.0 + 260.0 * fast), 0.86 + fast * 0.012);
+        says.on(6, S::wind, here(0.012 + 0.11 * (fast / 30.0).powi(2).min(1.4), -0.88, 700.0 + 260.0 * fast), 0.8 + fast * 0.012);
+        says.on(7, S::wind, here(0.012 + 0.11 * (fast / 30.0).powi(2).min(1.4), 0.88, 700.0 + 260.0 * fast), 0.86 + fast * 0.012);
     }
 
     fn lance(&mut self, says: &mut Says, ears: &Ears, pilot: &Pilot) {
@@ -251,28 +310,39 @@ impl Sound {
                 let r = self.dice.range(0.86, 1.12);
                 if main {
                     let s = self.pick([S::crack1, S::crack2, S::crack3, S::crack4]);
-                    let mut h = ears.hear(at, 40.0, 0.95);
+                    let mut h = ears.hear(at, 70.0, if s == S::crack3 { 0.8 } else { 1.5 });
                     h.0.echo += 0.35;
+                    self.dip = -h.1;
                     says.once(s, h, r);
                     let s = self.pick([S::rubble1, S::rubble2, S::rubble3]);
-                    let mut h = ears.hear(at, 14.0, 0.5);
+                    let mut h = ears.hear(at, 26.0, 1.0);
                     h.1 += 0.5;
                     says.once(s, h, r);
                 } else {
-                    let s = self.pick([S::tick1, S::tick2, S::tick3]);
-                    says.once(s, ears.hear(at, 16.0, 0.6), r);
+                    let s = self.pick(TICKS);
+                    says.once(s, ears.hear(at, 26.0, 0.8), r);
                 }
                 continue;
             };
-            // on it runs, in jerks
+            // on it runs, in jerks: the nearest are heard by themselves, a few
+            // a second, and the rest as one crackle
             if c.reach - *was > 2.6 {
                 *was = c.reach;
                 let at = face(c.path[tip]).0;
-                let s = self.pick([S::tick1, S::tick2, S::tick3, S::tick4, S::tick5]);
-                let (loud, r) = (self.dice.range(0.2, 0.6), self.dice.range(0.8, 1.25));
-                says.once(s, ears.hear(at, 13.0, loud), r);
+                self.crackle += 1.0;
+                if self.tick <= 0.0 && at.distance(ears.at) < 90.0 {
+                    self.tick = self.dice.range(0.16, 0.55);
+                    let s = self.pick(TICKS);
+                    let (loud, r) = (self.dice.range(0.4, 1.0), self.dice.range(0.8, 1.25));
+                    says.once(s, ears.hear(at, 22.0, loud), r);
+                }
             }
         }
+        self.tick -= dt;
+        // how many a second, lately
+        self.crackle *= (-dt / 1.2).exp();
+        let (h, _) = ears.hear(face(Vec2::new(0.0, 130.0)).0, 60.0, 0.30 * (1.0 - (-self.crackle / 7.0).exp()));
+        says.on(24, S::crackle, h, 1.0);
         // the whole of it takes the strain, and says so
         let hurt = 1.0 - wall.strength / 100.0;
         let (h, _) = ears.hear(face(Vec2::new(0.0, 110.0)).0, 90.0, 0.42 * hurt.powf(1.4));
@@ -282,10 +352,13 @@ impl Sound {
             self.groan = (17.0 - 13.5 * hurt) * self.dice.range(0.6, 1.4);
             let at = Vec2::new(self.dice.range(-80.0, 80.0), self.dice.range(70.0, 180.0));
             let (s, r) = (self.pick([S::groan1, S::groan2, S::groan3]), self.dice.range(0.8, 1.1));
-            says.once(s, ears.hear(face(at).0, 70.0, 0.25 + 0.45 * hurt), r);
+            let h = ears.hear(face(at).0, 80.0, 0.55 + 0.65 * hurt);
+            // everything steady gives it room
+            self.lean = 0.0;
+            says.once(s, h, r);
             if hurt > 0.5 {
                 let s = self.pick([S::rubble1, S::rubble2, S::rubble3]);
-                let mut h = ears.hear(face(at).0, 30.0, 0.5 * hurt);
+                let mut h = ears.hear(face(at).0, 45.0, 1.1 * hurt);
                 h.1 += 0.8;
                 says.once(s, h, 0.8);
             }
@@ -325,48 +398,96 @@ impl Sound {
         let middle = Vec3::new(30.0, 120.0, -8.0 * breach.side);
         let far = ears.at.distance(middle) / SOUND;
         if self.since.is_none() && t < 0.5 {
-            let mut h = ears.hear(middle, 230.0, 1.6);
-            h.0.dull = h.0.dull.max(7000.0);
+            let mut h = ears.hear(middle, 230.0, 2.6);
+            h.0.dull = h.0.dull.max(12_000.0);
             says.once(S::burst, h, 1.0);
         }
         // slab after slab, each where the hole has got to
         self.slabs -= dt;
         if t < 7.0 && self.slabs <= 0.0 {
-            self.slabs = self.dice.range(0.10, 0.34);
-            let a = self.dice.range(0.0, std::f32::consts::TAU);
-            let at = Vec2::new(8.0 + t * 25.0 * a.cos() / 0.92, 125.0 + t * 25.0 * a.sin() * 1.3);
-            if at.y < 210.0 && at.y > sill(at.x) {
-                debug_assert!((goes(at) - t).abs() < 0.1);
-                let (s, r) = (self.pick([S::slab1, S::slab2, S::slab3, S::slab4, S::rubble1, S::crack2]), self.dice.range(0.65, 1.0));
-                let loud = self.dice.range(0.4, 0.9);
-                says.once(s, ears.hear(face(Vec2::new(at.x * breach.side, at.y)).0, 60.0, loud), r);
+            for _ in 0..16 {
+                let a = self.dice.range(0.0, std::f32::consts::TAU);
+                let at = Vec2::new(8.0 + t * 25.0 * a.cos() / 0.92, 125.0 + t * 25.0 * a.sin() * 1.3);
+                if at.y < 210.0 && at.y > sill(at.x) {
+                    debug_assert!((goes(at) - t).abs() < 0.1);
+                    self.slabs = self.dice.range(0.22, 0.6);
+                    let (s, r) = (self.pick([S::slab1, S::slab2, S::slab3, S::slab4, S::rubble1, S::rubble3, S::crack2]), self.dice.range(0.65, 1.0));
+                    let loud = self.dice.range(0.8, 1.6);
+                    says.once(s, ears.hear(face(Vec2::new(at.x * breach.side, at.y)).0, 70.0, loud), r);
+                    break;
+                }
             }
+        }
+        // and what fell reaches the water at the foot of it
+        self.plunge -= dt;
+        if (3.0..10.5).contains(&t) && self.plunge <= 0.0 {
+            self.plunge = self.dice.range(0.5, 1.3) * if t > 8.0 { 1.8 } else { 1.0 };
+            let at = Vec3::new(self.dice.range(45.0, 85.0), 8.0, self.dice.range(-45.0, 45.0));
+            let (s, r) = (self.pick([S::plunge1, S::plunge2, S::plunge3]), self.dice.range(0.8, 1.15));
+            let loud = self.dice.range(0.7, 1.3);
+            says.once(s, ears.hear(at, 80.0, loud), r);
+        }
+        // the tower at the end of the gap leans, shears off and goes over
+        // (`topple` in rock.wesl)
+        let foot = face(Vec2::new(63.0 * breach.side, 195.0)).0;
+        if self.passes(t, 3.4) {
+            says.once(S::tower, ears.hear(foot, 110.0, 1.7), 1.0);
+            self.room = t + 2.2;
+        }
+        if self.passes(t, 8.0) {
+            says.once(S::plunge2, ears.hear(foot.with_y(40.0), 120.0, 2.0), 0.72);
+            says.once(S::slab4, ears.hear(foot.with_y(40.0), 120.0, 1.5), 0.7);
+            self.room = t;
         }
         // the water: the gap itself while it's near, and the front on its way
         let heard = t - far;
         let gap = smooth(0.4, 5.0, heard) * (1.0 - 0.75 * smooth(60.0, 120.0, t));
-        for (k, z) in [-26.0, 26.0].into_iter().enumerate() {
-            let (h, _) = ears.hear(Vec3::new(70.0, 70.0, z), 170.0, 0.85 * gap);
-            says.on(30 + k as u64, S::torrent, h, 0.86 + 0.05 * k as f32);
+        // it steps back while the tower goes
+        let gap = gap * (1.0 - 0.35 * (-((t - self.room - 0.5) / 0.8).powi(2)).exp());
+        for (k, z) in [-85.0, 85.0].into_iter().enumerate() {
+            let (h, _) = ears.hear(Vec3::new(70.0, 70.0, z), 170.0, 0.80 * gap);
+            says.on(30 + k as u64, S::torrent, aside(h, if k == 0 { -0.85 } else { 0.85 }), 0.86 + 0.05 * k as f32);
+            let (mut h, _) = ears.hear(Vec3::new(70.0, 90.0, z), 170.0, 0.24 * gap);
+            h.dull = 14_000.0;
+            says.on(33 + k as u64, S::hiss, aside(h, if k == 0 { 0.95 } else { -0.95 }), 0.95 + 0.07 * k as f32);
         }
-        let (h, _) = ears.hear(Vec3::new(70.0, 60.0, 0.0), 260.0, 0.80 * gap);
+        // most of the weight is in the first of it
+        let (h, _) = ears.hear(Vec3::new(70.0, 60.0, 0.0), 260.0, (0.42 + 0.4 * (-(heard - 1.0).max(0.0) / 2.0).exp()) * gap);
         says.on(32, S::sub, h, 1.0);
     }
 
+    /// Whether the breach has just got to this many seconds.
+    fn passes(&self, t: f32, at: f32) -> bool {
+        t >= at && self.since.is_some_and(|s| s < at)
+    }
+
     /// The flood coming down on Mercy.
-    fn flood(&mut self, says: &mut Says, ears: &Ears, breach: &Breach, dt: f32) {
+    fn flood(&mut self, says: &mut Says, ears: &Ears, breach: &Breach, scene: Scene, dt: f32) {
         let Some(t) = breach.since.filter(|&t| t < 90.0) else { return };
         let x = front(t);
         // it comes as wide as the valley: what's nearest is what's heard
         let ahead = ears.at.x - x;
         let near = if ahead > 0.0 { ahead } else { (-ahead * 0.12).min(30.0) };
+        // a long lens brings the wave up behind whoever is running from it,
+        // and what's seen that big is heard that big
+        let near = if scene == Scene::Run { near * 0.42 } else { near };
         let deep = 1.0 / (1.0 + near / 48.0);
-        for (k, z) in [-48.0, 48.0].into_iter().enumerate() {
-            let (mut h, _) = ears.hear(Vec3::new(x.min(ears.at.x - 4.0), 6.0, ears.at.z + z), 1e5, 1.05 * deep);
-            h.dull = 900.0 + 9000.0 * deep * deep;
-            says.on(40 + k as u64, S::torrent, h, 0.92 + 0.07 * k as f32);
+        for (k, z) in [-75.0, 75.0].into_iter().enumerate() {
+            let at = Vec3::new(x.min(ears.at.x - 4.0), 6.0, ears.at.z + z);
+            // narrow while it's down the street, all round once it's here
+            let wide = (0.45 + 0.5 * smooth(0.25, 0.8, deep)) * if k == 0 { -1.0 } else { 1.0 };
+            let (mut h, _) = ears.hear(at, 1e5, 1.05 * deep);
+            h.dull = 2200.0 + 9000.0 * deep * deep;
+            says.on(40 + k as u64, S::torrent, aside(h, wide), 0.92 + 0.07 * k as f32);
+            let (mut h, _) = ears.hear(at, 1e5, 0.55 * deep.powi(2));
+            h.dull = 15_000.0;
+            says.on(43 + k as u64, S::hiss, aside(h, -wide), 1.0 + 0.06 * k as f32);
         }
-        says.on(42, S::sub, here(0.95 / (1.0 + near / 110.0), 0.0, 400.0), 1.05);
+        says.on(42, S::sub, here(0.72 / (1.0 + near / 110.0), 0.0, 400.0), 1.05);
+        // the crest itself, coming down on the picture as it goes dark
+        if scene == Scene::Shops && self.dark == 0.0 && self.darker > 0.0 {
+            says.once(S::over, (here(1.5, 0.0, 15_000.0), 0.0), 1.0);
+        }
         // and takes Main Street apart as it goes
         self.splits -= dt;
         if (930.0..1360.0).contains(&x) && self.splits <= 0.0 {
@@ -379,7 +500,7 @@ impl Sound {
     }
 
     /// Whoever is left in the street: on foot and at the wheel.
-    fn mercy(&mut self, says: &mut Says, ears: &Ears, mayhem: &Mayhem, t: f32, dt: f32, started: bool) {
+    fn mercy(&mut self, says: &mut Says, ears: &Ears, mayhem: &Mayhem, scene: Scene, t: f32, dt: f32, started: bool) {
         let here_now: Vec<Vec3> = (0..mayhem.people.len()).filter(|&k| mayhem.people[k].gone > t + 0.2).map(|k| mayhem.person(k, t).translation).collect();
         // the crowd, either side of us
         for (k, half) in [-1.0f32, 1.0].into_iter().enumerate() {
@@ -391,9 +512,9 @@ impl Sound {
             }
             if sum > 0.0 {
                 let at = at / sum;
-                let (h, _) = ears.hear(at, 1e5, (0.62 * sum.sqrt()).min(0.42));
+                let (h, _) = ears.hear(at, 1e5, (0.62 * sum.sqrt()).min(0.42) * if scene == Scene::Run { 0.8 } else { 1.0 });
                 let d = at.distance(ears.at);
-                let h = Heard { dull: 9000.0 * (-d / 160.0).exp() + 900.0, echo: 0.22 + 0.2 * (d / (d + 60.0)), ..h };
+                let h = Heard { dull: 9000.0 * (-d / 160.0).exp() + 900.0, echo: 0.22 + 0.2 * (d / (d + 60.0)), ..aside(h, half * 0.8) };
                 says.on(50 + k as u64, if k == 0 { S::panic1 } else { S::panic2 }, h, 1.0);
                 says.on(52 + k as u64, S::feet, Heard { left: h.left * 0.55, right: h.right * 0.55, ..h }, 0.96 + 0.09 * k as f32);
             }
@@ -406,8 +527,22 @@ impl Sound {
             if !near.is_empty() {
                 let at = near[(self.dice.f() * near.len() as f32) as usize % near.len()];
                 let s = self.pick([S::cry1, S::cry2, S::cry3, S::cry4, S::cry5, S::cry6, S::cry7, S::cry8]);
-                let (r, loud) = (self.dice.range(0.92, 1.08), self.dice.range(0.55, 1.1));
+                let (r, loud) = (self.dice.range(0.92, 1.08), self.dice.range(0.4, 0.75));
                 says.once(s, ears.hear(at + Vec3::Y * 1.6, 9.0, loud), r);
+            }
+        }
+        // the feet of whoever is nearest, one by one
+        let mut near: Vec<(f32, Vec3)> = here_now.iter().map(|p| (p.distance(ears.at), *p)).filter(|p| p.0 < 45.0).collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for k in 0..self.steps.len() {
+            self.steps[k] -= dt;
+            if self.steps[k] <= 0.0 {
+                self.steps[k] = self.dice.range(0.24, 0.44);
+                if let Some(&(_, at)) = near.get(k) {
+                    let s = self.pick([S::step1, S::step2, S::step3, S::step4, S::step5, S::step6]);
+                    let (r, loud) = (self.dice.range(0.88, 1.12), self.dice.range(0.12, 0.34));
+                    says.once(s, ears.hear(at - Vec3::Y, 12.0, loud), r);
+                }
             }
         }
         // the cars
@@ -417,7 +552,9 @@ impl Sound {
             self.skids = (0..n).map(|_| self.dice.range(0.0, 1.6)).collect();
         }
         self.horns -= dt;
+        self.gears.resize(n, 1);
         let mut heard = vec![];
+        let mut hits: Vec<(f32, Vec3)> = vec![];
         for (k, c) in mayhem.cars.iter().enumerate() {
             let (a, b) = (mayhem.car(k, t - 0.05), mayhem.car(k, t));
             let at = b.at.translation;
@@ -427,22 +564,25 @@ impl Sound {
             // under water, or tossed about by it: silent
             let drowned = front(t) > at.x + 6.0;
             for d in c.dents.iter().filter(|d| d[0] <= t && d[0] > t - dt && d[0] < 90.0) {
+                // both cars in it say so, and each more than once: one is enough
                 let deep = d[4].clamp(0.0, 0.5);
-                let s = if deep > 0.12 { self.pick([S::crash1, S::crash2, S::crash3]) } else { S::crash4 };
-                let r = self.dice.range(0.85, 1.1);
-                says.once(s, ears.hear(at, 13.0, 0.45 + 1.2 * deep), r);
-                if deep > 0.12 {
-                    let s = self.pick([S::glass1, S::glass2, S::glass3]);
-                    let mut h = ears.hear(at, 9.0, 0.6);
-                    h.1 += 0.05;
-                    says.once(s, h, r);
+                match hits.iter_mut().find(|h| h.1.distance(at) < 7.0) {
+                    Some(h) => h.0 = h.0.max(deep),
+                    None => hits.push((deep, at)),
                 }
             }
             if c.parked.is_none() && t > c.since && !drowned && !wrecked {
                 let toward = vel.dot((ears.at - at).normalize_or_zero());
                 let pitch = SOUND / (SOUND - toward.clamp(-60.0, 60.0));
                 let (h, _) = ears.hear(at, 7.0, 0.16 + 0.018 * speed);
-                let revs = 0.72 + (speed % 9.0) / 9.0 * 0.5 + speed * 0.012;
+                // up a gear, and only down again once it's well under it
+                let g = &mut self.gears[k];
+                if speed > *g as f32 * 9.0 + 0.8 {
+                    *g += 1;
+                } else if *g > 1 && speed < (*g - 1) as f32 * 9.0 - 1.5 {
+                    *g -= 1;
+                }
+                let revs = 0.72 + ((speed - (*g - 1) as f32 * 9.0) / 9.0).clamp(-0.2, 1.1) * 0.42 + speed * 0.012;
                 heard.push((h.left + h.right, 100 + k as u64, [S::engine1, S::engine2, S::engine3][k % 3], h, revs * pitch));
             }
             // hard on the brakes, or sideways
@@ -454,14 +594,34 @@ impl Sound {
                 says.once(s, ears.hear(at, 10.0, 0.42), r);
             }
             if self.horns <= 0.0 && c.parked.is_none() && t > c.since && !drowned && self.dice.f() < 0.12 {
-                self.horns = self.dice.range(0.5, 1.6);
+                self.horns = self.dice.range(1.0, 2.6);
                 let (s, r) = ([S::horn1, S::horn2, S::horn3][k % 3], 0.94 + 0.03 * (k % 5) as f32);
-                says.once(s, ears.hear(at, 11.0, 0.42), r);
+                says.once(s, ears.hear(at, 14.0, 0.45), r);
             }
             // one of them never lets go of it
             if c.parked.is_none() && k % 7 == 3 && wrecked && !drowned {
                 let (h, _) = ears.hear(at, 11.0, 0.22);
                 says.on(90 + k as u64, S::blare, h, 0.96 + 0.02 * (k % 4) as f32);
+            }
+        }
+        self.hits.retain(|h| t - h.0 < 0.6);
+        for (deep, at) in hits {
+            // the same two, still at it
+            if self.hits.iter().any(|h| h.1.distance(at) < 9.0 && h.2 >= deep * 0.6) {
+                continue;
+            }
+            self.hits.push((t, at, deep));
+            // what's out of the picture stays out of the way of what's in it
+            let much = 0.32 + 0.68 * ears.seen(at);
+            let big = deep > 0.12;
+            let s = if big { self.pick([S::crash1, S::crash2, S::crash3]) } else { S::crash4 };
+            let r = self.dice.range(0.85, 1.1);
+            says.once(s, ears.hear(at, if big { 26.0 } else { 13.0 }, (0.6 + 1.5 * deep) * much), r);
+            if big {
+                let s = self.pick([S::glass1, S::glass2, S::glass3]);
+                let mut h = ears.hear(at, 15.0, 0.7 * much);
+                h.1 += 0.05;
+                says.once(s, h, r);
             }
         }
         heard.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -475,13 +635,26 @@ impl Sound {
     fn all(&mut self, says: &mut Says, ears: Ears, scene: Scene, dark: f32, pilot: &Pilot, wall: &Wall, breach: &Breach, mayhem: &Mayhem, anyone: bool, dt: f32) {
         let started = self.scene != Some(scene);
         self.scene = Some(scene);
-        // the blast takes the ears for a moment: everything close goes small
-        let shock = breach.since.map_or(1.0, |t| 1.0 - 0.72 * (-(t - 0.3).max(0.0) / 1.1).exp() * smooth(0.0, 0.1, t));
-        // the siren goes from when the wall starts to go until the water has it
+        self.t = if started { 0.0 } else { self.t + dt };
+        self.darker = dark;
+        // the blast takes the ears for a moment: a breath held as the wall goes,
+        // before the sound of it gets here, and then everything close is small
+        let shock = breach.since.map_or(1.0, |t| {
+            let heard = t - ears.at.distance(Vec3::new(30.0, 120.0, -8.0 * breach.side)) / SOUND;
+            if heard < 0.0 { 1.0 - 0.72 * smooth(0.0, 0.18, t) } else { 1.0 - 0.72 * (-heard / 1.1).exp() }
+        });
+        // the siren winds up and down, from when the wall is failing until the
+        // water has it and it drowns
         let drowned = breach.since.is_some_and(|t| front(t) > SIREN.x - 10.0);
-        if !matches!(scene, Scene::Morning | Scene::Opening) && !drowned {
-            let (h, _) = ears.hear(SIREN, 55.0, 0.19);
-            says.on(60, S::siren, h, 1.0);
+        self.siren += dt;
+        self.sunk = if drowned { self.sunk + dt } else { 0.0 };
+        if !matches!(scene, Scene::Morning | Scene::Opening | Scene::End) && self.sunk < 1.6 && (breach.since.is_some() || wall.strength < 70.0) {
+            let wind = 0.5 - 0.5 * (self.siren * std::f32::consts::TAU / 11.0).cos();
+            let sag = 1.0 - (self.sunk / 1.6).powi(2) * 0.55;
+            let near = if scene.flies() { 170.0 } else { 55.0 };
+            let (mut h, _) = ears.hear(SIREN, near, 0.17 * (0.35 + 0.65 * wind) * (1.0 - (self.sunk / 1.6).powi(3)));
+            h.dull *= sag * sag;
+            says.on(60, S::siren, h, (0.52 + 0.5 * wind.powf(0.7)) * sag);
         }
         match scene {
             Scene::Morning | Scene::Opening => {
@@ -504,7 +677,7 @@ impl Sound {
                 says.on(23, S::river, h, 1.0);
             }
             Scene::Flying | Scene::Going => {
-                self.pack(says, pilot, shock);
+                self.pack(says, pilot);
                 self.lance(says, &ears, pilot);
                 if !wall.over() {
                     self.dam(says, &ears, wall, dt);
@@ -513,35 +686,70 @@ impl Sound {
                 self.breaking(says, &ears, breach, dt);
             }
             Scene::Street | Scene::Run | Scene::Shops => {
-                self.flood(says, &ears, breach, dt);
+                self.flood(says, &ears, breach, scene, dt);
                 if let Some(t) = breach.since.filter(|_| anyone) {
-                    self.mercy(says, &ears, mayhem, t, dt, started);
+                    self.mercy(says, &ears, mayhem, scene, t, dt, started);
                 }
             }
             Scene::End => {
-                // what's left to hear: water moving in the streets, and air
-                says.on(80, S::lap, here(0.17, -0.45, 9000.0), 0.95);
-                says.on(81, S::lap, here(0.15, 0.5, 8000.0), 1.03);
-                says.on(82, S::after, here(0.11, 0.0, 5000.0), 1.0);
-                says.on(6, S::wind, here(0.055, -0.3, 900.0), 0.72);
-                says.on(7, S::wind, here(0.05, 0.4, 800.0), 0.66);
+                // nothing, to begin with; then what's left to hear: water
+                // moving in the streets, the lake still coming through the gap
+                // a long way off, and air
+                let up = 0.05 + 0.95 * smooth(0.9, 4.0, self.t);
+                says.on(80, S::lap, here(0.11 * up, -0.9, 5000.0), 0.95);
+                says.on(81, S::lap, here(0.10 * up, 0.9, 4500.0), 1.03);
+                says.on(82, S::after, here(0.09 * up, 0.0, 5000.0), 1.0);
+                says.on(6, S::wind, here(0.065 * up, -0.85, 900.0), 0.72);
+                says.on(7, S::wind, here(0.06 * up, 0.85, 800.0), 0.66);
+                let (mut h, _) = ears.hear(Vec3::new(60.0, 80.0, 0.0), 1e5, 0.13 * up);
+                h.dull = 620.0;
+                says.on(30, S::torrent, h, 0.8);
+                if anyone {
+                    says.on(83, S::murmur, here(0.030 * up, 0.35, 900.0), 1.0);
+                }
                 self.splits -= dt;
-                if self.splits <= 0.0 {
-                    self.splits = self.dice.range(3.5, 8.0);
-                    let (s, r) = (self.pick([S::groan2, S::split3, S::tick4]), self.dice.range(0.5, 0.7));
-                    let at = ears.at + Vec3::new(-self.dice.range(40.0, 120.0), -8.0, self.dice.range(-50.0, 50.0));
-                    says.once(s, ears.hear(at, 14.0, 0.35), r);
+                if self.splits <= 0.0 && self.t > 2.5 {
+                    self.splits = self.dice.range(2.6, 5.5);
+                    let (s, r) = (self.pick([S::groan2, S::split3, S::split1, S::groan3, S::split4]), self.dice.range(0.5, 0.7));
+                    let at = ears.at + Vec3::new(-self.dice.range(40.0, 120.0), -8.0, self.dice.range(-90.0, 90.0));
+                    says.once(s, ears.hear(at, 14.0, 0.40), r);
+                }
+                // whoever stands on the roof in front of us
+                self.cries -= dt;
+                if self.cries <= 0.0 && self.t > 2.0 && anyone {
+                    self.cries = self.dice.range(2.2, 6.0);
+                    let (s, side) = (self.pick([S::shoe1, S::shoe2]), self.dice.range(-0.6, 0.8));
+                    let (loud, r) = (self.dice.range(0.05, 0.12), self.dice.range(0.9, 1.1));
+                    says.once(s, (Heard { echo: 0.0, ..here(loud, side, 4500.0) }, 0.0), r);
                 }
             }
         }
         // a cut takes a breath, but never goes silent; and a flight keeps well
         // under what the end of it will be
-        let far = if scene == Scene::Flying && breach.since.is_none() { 0.8 } else { 1.0 };
-        let k = (1.0 - 0.45 * dark) * far;
+        let far = if scene == Scene::Flying && breach.since.is_none() { 1.15 - 0.37 * smooth(0.05, 0.75, 1.0 - wall.strength / 100.0) } else { 1.0 };
+        // but the water comes right up into the dark, and stops there
+        let breath = match scene {
+            Scene::Shops if dark > self.dark => 0.88 + 0.22 * dark,
+            Scene::End => 1.0,
+            // so the wall going stays the loudest thing there is
+            Scene::Street | Scene::Run => 0.66 * (1.0 - 0.45 * dark),
+            Scene::Shops => 0.88 * (1.0 - 0.45 * dark),
+            _ => 1.0 - 0.45 * dark,
+        };
+        let k = breath * far;
+        self.lean += dt;
+        let lean = 1.0 - 0.3 * (-((self.lean - 1.1) / 0.8).powi(2)).exp();
+        self.dip += dt;
+        let dip = if self.dip < 0.0 { 1.0 } else { 1.0 - 0.4 * (-self.dip / 0.35).exp() };
+        for l in &mut says.loops {
+            let k = dip * lean * shock;
+            (l.heard.left, l.heard.right) = (l.heard.left * k, l.heard.right * k);
+        }
         for h in says.loops.iter_mut().map(|l| &mut l.heard).chain(says.shots.iter_mut().map(|s| &mut s.heard)) {
             (h.left, h.right) = (h.left * k, h.right * k);
         }
         self.since = breach.since;
+        self.dark = dark;
     }
 }
 
@@ -561,9 +769,10 @@ fn listen(
     let held = paused.is_some_and(|p| p.0);
     let mut says = Says::default();
     let (scene, dark) = story.map_or((Scene::Flying, 0.0), |s| (s.scene, s.dark()));
+    let cut = sound.scene == Some(Scene::Shops) && scene == Scene::End;
     let again = sound.scene.is_some_and(|s| !s.flies()) && scene == Scene::Flying;
     if !held {
-        let ears = Ears { at: cam.translation, right: *cam.right() };
+        let ears = Ears { at: cam.translation, right: *cam.right(), ahead: *cam.forward() };
         sound.all(&mut says, ears, scene, dark, &pilot, &wall, &breach, &mayhem, left.0 > 0, time.delta_secs());
     }
     if sound.told {
@@ -584,6 +793,7 @@ fn listen(
     if !held {
         d.street = !scene.flies() && scene != Scene::Opening;
         d.hush |= again;
+        d.cut |= cut;
         d.loops = says.loops;
         d.shots.append(&mut says.shots);
         d.fresh = true;

@@ -77,7 +77,7 @@ pub fn plugin(app: &mut App) {
 
 /// Who recorded what the game's sounds are made from, where the license asks
 /// for a name (`assets/sound/SOURCES.md` has everyone, and which is whose).
-const HEARD: &str = "Sounds made from Freesound recordings by alanmckinney, artifact, astronaut_13579, audible-edge, barrigan, Benboncan, Black Snow, bulbastre, CastIronCarousel, CGEffex, Charel Sytze, cmusounddesign, Corsica_S, datasoundsample, dkaufman, edwar64896, FreqMan, Grigore, Halleck, HerbertBoland, ignotus, inchadney, InspectorJ, Jagadamba, jorickhoofd, JustinBW, KeyKrusher, klankbeeld, LG, MAJ061785, marsebastia, martats, mikaelfernstrom, newagesoup, OwlStorm, pkorac, primeval_polypod, qubodup, RICHERlandTV, roubignolle, RSilveira_88, sandyrb, Satoration, thanvannispen, unchaz and zimbot, CC BY 3.0, cut and mixed.";
+const HEARD: &str = "Sounds made from Freesound recordings by alanmckinney, AlienXXX, artifact, astronaut_13579, audible-edge, barrigan, Benboncan, Black Snow, bulbastre, CastIronCarousel, CGEffex, Charel Sytze, cmusounddesign, Corsica_S, cs272, datasoundsample, dkaufman, dobroide, edwar64896, FreqMan, Grigore, Halleck, HerbertBoland, inchadney, InspectorJ, Jagadamba, jorickhoofd, JustinBW, Kayyy, KeyKrusher, klankbeeld, LG, MAJ061785, marsebastia, martats, mikaelfernstrom, newagesoup, OwlStorm, pkorac, primeval_polypod, qubodup, RICHERlandTV, Rocktopus, roubignolle, RSilveira_88, sandyrb, Satoration, smcameron, Tdude9000, thanvannispen, unchaz and zimbot, CC BY 3.0, cut and mixed.";
 
 const WHITE: Color = Color::srgb(0.97, 0.95, 0.91);
 
@@ -91,11 +91,12 @@ fn build(mut commands: Commands, fonts: Res<Fonts>, touch: Option<Res<ByTouch>>)
         BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.62)),
     ));
     page.with_children(|p| {
-        p.spawn(says("Paused", &fonts.bold, 8.0));
+        // clear of the clock, which stays up there
+        p.spawn((says("Paused", &fonts.bold, if touch.is_some() { 6.0 } else { 8.0 }), Node { margin: UiRect::top(vh(if touch.is_some() { 10.0 } else { 0.0 })), ..default() }));
         p.spawn(Node { align_items: AlignItems::Center, column_gap: vh(9), ..default() }).with_children(|p| {
             p.spawn(Node { flex_direction: FlexDirection::Column, row_gap: vh(1.4), ..default() }).with_children(|p| {
                 // fingers need more room than a pointer
-                let (tall, size) = if touch.is_some() { (12.0, 4.4) } else { (7.4, 3.6) };
+                let (tall, size) = if touch.is_some() { (11.0, 4.4) } else { (7.4, 3.6) };
                 for line in Line::ALL {
                     let (what, short) = line.says();
                     p.spawn((
@@ -123,9 +124,11 @@ fn build(mut commands: Commands, fonts: Res<Fonts>, touch: Option<Res<ByTouch>>)
             }
         });
         // the license asks for this wherever the cars are
-        p.spawn(says("Cars by Daniel Zhabotinsky, dmitry04, BaldGuyMartin, pixeluvw and source5525, changed, CC BY 4.0. Rock, concrete and tree scans from Poly Haven.", &fonts.plain, 1.8));
-        p.spawn(says("People from MakeHuman, moving as captured by mocap.cs.cmu.edu (NSF EIA-0196217).", &fonts.plain, 1.8));
-        p.spawn((says(HEARD, &fonts.plain, 1.5), TextLayout::justify(Justify::Center), Node { max_width: vh(150), ..default() }));
+        p.spawn(Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: vh(0.8), max_width: percent(92), ..default() }).with_children(|p| {
+            p.spawn(says("Cars by Daniel Zhabotinsky, dmitry04, BaldGuyMartin, pixeluvw and source5525, changed, CC BY 4.0. Rock, concrete and tree scans from Poly Haven.", &fonts.plain, 1.8));
+            p.spawn(says("People from MakeHuman, moving as captured by mocap.cs.cmu.edu (NSF EIA-0196217).", &fonts.plain, 1.8));
+            p.spawn((says(HEARD, &fonts.plain, 1.5), TextLayout::justify(Justify::Center), Node { max_width: vh(144), ..default() }));
+        });
     });
 }
 

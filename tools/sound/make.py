@@ -15,6 +15,7 @@ import subprocess
 import sys
 
 import numpy as np
+from scipy.ndimage import median_filter
 from scipy.signal import butter, istft, sosfilt, sosfiltfilt, stft
 
 R = 48000
@@ -80,6 +81,15 @@ def clean(x, much=1.0):
     return istft(Z * g, R, nperseg=1024, noverlap=768)[1][: len(x)]
 
 
+def untone(x, most=2.2):
+    """No one note stands out from what's round it."""
+    f, t, Z = stft(x, R, nperseg=4096, noverlap=3072)
+    m = np.abs(Z)
+    near = median_filter(m, size=(25, 3)) + 1e-9
+    g = np.minimum(1.0, most * near / np.maximum(m, 1e-12))
+    return istft(Z * g, R, nperseg=4096, noverlap=3072)[1][: len(x)]
+
+
 def ends(x, a=0.003, b=0.05):
     x = x.copy()
     n, m = min(int(a * R), len(x) // 2), min(int(b * R), len(x) // 2)
@@ -136,6 +146,12 @@ def round_(x, long, join=0.8):
     x = x[: n + j].copy()
     x[:j] = x[:j] * up + x[n:] * down
     return x[:n]
+
+
+def ring(x, hz, kind="low"):
+    """A filter for a loop: it hears what came before the beginning."""
+    n = len(x)
+    return (lp if kind == "low" else hp)(np.tile(x, 3), hz)[n : 2 * n]
 
 
 def pink(long, seed):
@@ -340,16 +356,82 @@ def torrent():
 def sub():
     a = round_(steady(clip(387924, 1, 18, 0.6)), 12)
     b = round_(steady(clip(22931, 2, 13.5)), 12)
-    x = lp(even(a) + even(b) * 0.7, 105)
+    x = ring(even(a) + even(b) * 0.7, 105)
     # felt more than heard; a little higher up so small speakers have some
-    return even(x) + even(lp(hp(a, 90), 260)) * 0.22
+    return even(x) + even(ring(ring(a, 90, "high"), 260)) * 0.42
+
+
+@loop
+def hiss():
+    # what's thrown off the top of it: surf and big falls as they were, only
+    # their upper half
+    a = round_(steady(clip(167369, 0.3, 7.0), 0.4), 11)
+    b = round_(steady(clip(49633, 1, 23)), 11)
+    c = round_(steady(clip(44880)), 11)
+    x = even(ring(a, 2200, "high")) + even(ring(b, 2600, "high")) * 0.8 + even(ring(c, 2000, "high")) * 0.8
+    return x * np.exp(0.2 * drift(11, 41, 0.4, 5))
+
+
+def plunge(seed, rate, *parts):
+    """Something the size of a house going into deep water."""
+    p = [(one(hit(n, a, b, k)), at, much) for n, a, b, k, at, much in parts]
+    p.append((one(fade(hit(212594, 0.02, 2.4, rate), 0.4)), 0.0, 0.55))
+    # what it throws up comes down again
+    rain = hp(clip(167369, 2.0, 7.0, 0.8), 500)
+    p.append((one(rain * np.minimum(1, np.arange(len(rain)) / R / 0.7) * 0.5 ** (np.arange(len(rain)) / R / 0.9)), 0.35, 0.30))
+    return ends(lay(5.0, *p), 0.002, 1.6)
+
+
+@shot
+def plunge1():
+    return plunge(1, 0.6, (9508, 0.0, 1.9, 0.38, 0.0, 0.9), (50782, 0.0, 2.6, 0.5, 0.04, 0.6))
+
+
+@shot
+def plunge2():
+    return plunge(2, 0.5, (61015, 0.0, 2.1, 0.42, 0.0, 0.9), (32073, 0.0, 3.4, 0.6, 0.05, 0.5))
+
+
+@shot
+def plunge3():
+    return plunge(3, 0.55, (77033, 0.0, 2.1, 0.4, 0.0, 0.8), (233411, 0.0, 2.4, 0.45, 0.02, 0.8))
+
+
+@shot
+def tower():
+    # its foot shearing, steel and all, and then what comes down with it
+    long = 5.4
+    tear = clean(clip(132399, 1.0, 6.0, 0.42), 0.6)
+    n = len(tear)
+    tear = tear * np.minimum(1, np.arange(n) / R / 1.6)
+    return ends(
+        lay(
+            long,
+            (one(groan(clip(152730, 1.6, 3.4, 0.30), 6)), 0.0, 0.55),
+            (one(tear), 0.2, 0.55),
+            (one(hit(109359, 1.02, 1.7, 0.4)), 1.1, 0.5),
+            (one(hit(354104, 0.2, 2.6, 0.45)), 1.9, 0.75),
+            (one(hit(142017, 0.02, 1.4, 0.55)), 2.3, 0.8),
+            (one(stones(3.0, 51, 60, (0.25, 0.6), 0.5)), 2.3, 0.75),
+        ),
+        0.02,
+        1.2,
+    )
+
+
+@shot
+def over():
+    # the flood's crest coming down on whoever is watching
+    a = hit(167369, 0.0, 6.5, 0.62)
+    b = one(hit(50782, 0.0, 2.6, 0.62)) * 0.8
+    return ends(lay(2.6, (one(a), 0, 0.9), (b, 0.0, 0.7), (one(hit(61015, 0.0, 2.0, 0.55)), 0.06, 0.6), (one(fade(hit(212594, 0.02, 2.0, 0.5), 0.3)), 0, 0.5)), 0.01, 0.4)
 
 
 @loop
 def lap():
     a = round_(steady(hp(clip(58504, 1.5, 23), 90), 1.5, 0.9), 17, 1.5)
     b = round_(steady(hp(clip(90720, 4, 22), 90), 2.0, 0.5), 17, 1.5)
-    return even(a) + even(b) * 0.55
+    return lp(even(a) + even(b) * 0.55, 3200)
 
 
 # the dam
@@ -384,39 +466,42 @@ def tick(n, a, b, rate, low=0.35):
     return ends(lay(1.6, (one(x), 0, 1.0), (one(fade(lp(hit(93959, 2.38, 2.9, 0.8), 300), 0.05)), 0.0, low)), 0.001, 0.3)
 
 
-@shot
-def tick1():
-    return tick(70108, 0.05, 0.6, 0.7)
+# five recordings, each at three sizes
+TICKS = [(70108, 0.05, 0.6), (70110, 0.62, 1.3), (177214, 1.25, 2.05), (262635, 0.1, 0.9), (96166, 2.55, 3.15)]
+for k in range(15):
+
+    def one_tick(k=k):
+        n, a, b = TICKS[k % 5]
+        return tick(n, a, b, (0.68, 0.5, 0.92)[k // 5] * (1 + 0.03 * (k % 5)), (0.35, 0.55, 0.15)[k // 5])
+
+    one_tick.__name__ = f"tick{k + 1}"
+    shot(one_tick)
 
 
-@shot
-def tick2():
-    return tick(70110, 0.62, 1.3, 0.65)
-
-
-@shot
-def tick3():
-    return tick(177214, 1.25, 2.05, 0.7)
-
-
-@shot
-def tick4():
-    return tick(262635, 0.1, 0.9, 0.6)
-
-
-@shot
-def tick5():
-    return tick(96166, 2.55, 3.15, 0.6)
+@loop
+def crackle():
+    # all of it at once, from far enough to run together
+    r, long = np.random.default_rng(77), 13
+    x = np.zeros(long * R)
+    for _ in range(420):
+        n, a, b = TICKS[r.integers(5)]
+        y = one(clean(hit(n, a, b, r.uniform(0.45, 1.1)), 0.8))[: R // 3]
+        y = ends(y, 0.001, 0.1) * r.uniform(0.1, 1.0) ** 2
+        x[(r.integers(len(x)) + np.arange(len(y))) % len(x)] += y
+    return ring(x, 4500)
 
 
 def groan(x, seed, long=4.5):
     """Something the size of a hill, bending."""
-    x = lp(hp(x, 45), 750)
     n = int(long * R)
     x = np.pad(x, (0, max(0, n - len(x))))[:n]
+    # rock grinding on rock rides on it, in jerks
+    grit = clean(clip(132408, 2 + 3 * seed, 2 + 3 * seed + 0.45 * long + 0.1, 0.45), 0.6)[:n]
+    grit = np.pad(lp(hp(grit, 380), 1700), (0, n - len(grit)))
+    x = untone(lp(hp(x, 45), 1500))
     up = np.sin(np.linspace(0, np.pi, n)) ** 0.7
     under = lp(clip(22931, 3 + seed, 3 + seed + long + 0.1), 140)[:n]
-    return ends(one(x * up) + one(under * up) * 0.6, 0.2, 1.2)
+    return ends(one(x * up) + one(under * up) * 0.5 + one(grit * up) * 0.55, 0.2, 1.2)
 
 
 @shot
@@ -431,10 +516,10 @@ def groan2():
 
 @shot
 def groan3():
-    x = clip(175410, 0.0, 1.35, 0.21)
-    # its one note bent about, so it's a wall and not a chair
-    k = np.arange(len(x))
-    x = np.interp(k + 260 * drift(len(x) / R, 8, 0.4, 2.5), k, x) * (1 + 0.5 * drift(len(x) / R, 9, 5, 30))
+    # two of them at odds: one clear note would be a machine's
+    x, y = clean(clip(95264, 2.6, 4.6, 0.4)), clip(152730, 4.4, 5.8, 0.29)
+    n = min(len(x), len(y))
+    x = one(x[:n]) + 0.7 * one(y[:n]) * (1 + 0.5 * drift(n / R, 9, 5, 30)[:n])
     return groan(x, 4)
 
 
@@ -459,7 +544,7 @@ def rubble3():
 def rumble():
     a = round_(steady(clip(22931, 2, 13.5)), 12)
     b = round_(steady(clip(257541, 0.2, 10.4, 0.6)), 12)
-    return lp(even(a) + even(b) * 0.4, 300)
+    return ring(even(a) + even(b) * 0.4, 300)
 
 
 @shot
@@ -468,6 +553,10 @@ def burst():
     t = np.arange(int(long * R)) / R
     f = 27 + 26 * np.exp(-t * 1.6)
     drop = np.sin(2 * np.pi * np.cumsum(f) / R) * np.minimum(1, t / 0.012) * np.exp(-t / 1.5)
+    tear = clean(hit(258042, 0.1, 2.9, 0.75), 0.5)
+    more = clean(clip(132399, 3.0, 5.2, 0.6), 0.5)
+    tear = lay(3.5, (one(tear), 0, 0.8), (one(more), 0.0, 0.8), (one(hit(354104, 0.2, 2.4, 0.7)), 0.25, 0.7))
+    tear = fade(tear, 0.8)
     x = lay(
         long,
         (one(hit(142017, 0.02, 1.4, 0.7)), 0.0, 0.7),
@@ -477,8 +566,12 @@ def burst():
         (one(hit(2689, 0.55, 5.5, 0.7)), 0.30, 0.55),
         (one(hit(37299, 0.1, 9.0)), 0.65, 0.55),
         (one(hit(29675, 8.38, 14.0, 0.7)), 0.95, 0.45),
-        (one(stones(7.5, 9, 90, (0.25, 0.7), 0.6)), 0.5, 0.50),
-        (drop, 0.0, 1.1),
+        (one(stones(7.5, 9, 90, (0.25, 0.7), 0.6)), 0.5, 0.60),
+        (drop, 0.0, 0.6),
+        # and close up: the snap of it, and concrete tearing
+        (one(hp(hit(142017, 0.02, 1.4), 300)), 0.0, 0.9),
+        (one(hp(hit(183453, 0.04, 1.2, 0.6), 300)), 0.03, 0.8),
+        (one(hp(tear, 350)), 0.08, 0.95),
     )
     return ends(squash(one(x, 0.5), 1.1), 0.001, 3.0)
 
@@ -613,6 +706,50 @@ def feet():
     return x
 
 
+def step(n, at, rate=1.0):
+    """One shoe, once: the so-manieth that comes down in a recording."""
+    x = hp(clip(n), 60)
+    e = np.convolve(x**2, np.ones(480) / 480, "same")
+    when, t = [], 0
+    while t < len(x):
+        k = t + int(np.argmax(e[t : t + int(0.22 * R)]))
+        if e[k] > 0.12 * e.max():
+            when.append(k)
+        t = k + int(0.16 * R)
+    k = when[at % len(when)]
+    x = x[max(0, k - int(0.02 * R)) : k + int(0.14 * R)]
+    if rate != 1.0:
+        x = np.interp(np.arange(0, len(x) - 1, rate), np.arange(len(x)), x)
+    return ends(x, 0.004, 0.07)
+
+
+STEPS = [(138337, 1), (151226, 3), (85560, 4), (138340, 1), (151226, 9), (85560, 9)]
+for k in range(6):
+
+    def one_step(k=k):
+        return step(*STEPS[k], 0.94 + 0.03 * k)
+
+    one_step.__name__ = f"step{k + 1}"
+    shot(one_step)
+
+
+@shot
+def shoe1():
+    # somebody on the roof shifting their weight
+    return ends(lay(0.8, (one(step(90336, 2, 0.85)), 0, 0.8), (one(step(90336, 5, 0.9)), 0.34, 0.45)), 0.004, 0.1)
+
+
+@shot
+def shoe2():
+    return ends(step(90336, 7, 0.8), 0.004, 0.08)
+
+
+@loop
+def murmur():
+    # people on the next roofs, too far off for words
+    return ring(round_(steady(clip(60688, 0.5, 16.5), 2.0, 0.7), 13, 1.5), 900)
+
+
 @loop
 def engine1():
     return hp(round_(clip(147242, 0, None, 1.7), 5, 0.4), 35)
@@ -631,7 +768,11 @@ def engine3():
 
 
 def skid(n, a, b):
-    return ends(hp(clip(n, a, b), 480), 0.04, 0.25)
+    x = hp(clip(n, a, b, 0.78), 330)
+    # no single whistling note: rubber on a wet road is a good part hiss
+    road = lp(hp(pink(len(x) / R + 0.1, n), 700), 3800)[: len(x)]
+    e = np.sqrt(np.convolve(x**2, np.ones(2400) / 2400, "same"))
+    return ends(even(lp(x, 2600)) + even(road * e) * 0.6, 0.04, 0.25)
 
 
 @shot
