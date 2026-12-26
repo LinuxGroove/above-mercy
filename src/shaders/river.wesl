@@ -15,6 +15,8 @@ import bevy_pbr::render::mesh_view_bindings::view;
 @group(3) @binding(8) var shadow: texture_depth_2d;
 @group(3) @binding(9) var shadow_sampler: sampler_comparison;
 @group(3) @binding(10) var<uniform> from_sun: FromSun;
+@group(3) @binding(11) var after: texture_2d<f32>;
+@group(3) @binding(12) var after_sampler: sampler;
 
 struct Out {
     @builtin(position) clip: vec4<f32>,
@@ -30,6 +32,7 @@ fn vertex(@location(0) position: vec3<f32>) -> Out {
     return o;
 }
 fn land(p: vec2<f32>) -> vec4<f32> {
+    if p.x > 500.0 && env.broke.x > 60.0 { return after_at(p); }
     if p.x > 500.0 { return textureSampleLevel(valley, smp, vec2((p.x - 480.0) / 1280.0, (p.y + 400.0) / 800.0), 0.0); }
     return textureSampleLevel(above, smp, vec2((p.x + 1700.0) / 2200.0, (p.y + 1100.0) / 2200.0), 0.0);
 }
@@ -76,10 +79,8 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
 
     let flooded = env.broke.x > 60.0;
     var here = land(p.xz);
-    // the town is still on the map, and most of it has gone
-    let town = flooded && p.x > 860.0;
-    let stands = here.a;
-    if town { here.a = min(here.a, low(p.x)); }
+    // nothing thins out against a wall
+    if flooded && p.x > 860.0 { here.a = min(here.a, low(p.x)); }
     let deep = max(p.y - here.a, 0.0);
     // rapids under the dam, a steady glide by the town
     let near = 1.0 - smoothstep(130.0, 460.0, p.x);
@@ -99,7 +100,7 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     r.y = max(r.y, 0.015) + rough * 1.5 * (1.0 - v.y);
     r = normalize(r);
     let nv = max(dot(n, v), 0.02);
-    let fr = 0.02 + 0.98 * pow(1.0 - nv, 5.0) / (1.0 + 11.0 * rough);
+    let fr = 0.02 + 0.98 * pow(1.0 - nv, 5.0) / (1.0 + select(11.0, 6.0, flooded) * rough);
     var back = sky_at(sky, sky_sampler, r, 1.0 + rough * 16.0);
     var s = 2.5 + dist * 0.006;
     var was = 0.0;
@@ -124,6 +125,7 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     let g = (p + vec3(0.0, 3.0, 0.0) - env.grid.xyz) / env.grid.w / env.cells.xyz;
     var sun = 1.0;
     if all(g > vec3(0.0)) && all(g < vec3(1.0)) { sun = textureSampleLevel(sun_map, smp, g, 0.0).r; }
+    else if flooded { sun = after_sun(p); }
     else { sun = sunlit(p, vec3(0.0, 1.0, 0.0), size); }
     let amb = mix(textureSampleLevel(light_map, smp, clamp(g, vec3(0.0), vec3(1.0)), 0.0).rgb, vec3(1.15, 1.25, 1.45), smoothstep(600.0, 760.0, p.x));
     let day = amb * 1.2 + env.sun_color.rgb * sun * 0.13;
@@ -136,7 +138,7 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     var silt = vec3(0.010, 0.046, 0.038) * (0.85 + 0.3 * gust);
     // the flood is the valley's own earth, thicker in some coils than others
     let coil = noise2((p.xz + noise2(p.xz / 31.0 - vec2(t * 0.05, 0.0)).yz * 26.0 - vec2(t * 2.2, 0.0)) / vec2(34.0, 13.0)).x;
-    if flooded { silt = vec3(0.128, 0.097, 0.066) * (0.95 + 0.35 * coil); }
+    if flooded { silt = vec3(0.092, 0.069, 0.046) * (1.0 + 0.13 * coil); }
     let body = mix(silt * day, bottom, select(clear, pow(clear, vec3(6.0)), flooded));
     var c = mix(body, back, fr);
     c += ggx(n, v, env.sun.xyz, max(sqrt(rough), 0.10), vec3(0.02)) * env.sun_color.rgb * sun;
@@ -150,31 +152,50 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     let riffle = smoothstep(0.75, 0.30, deep) * smoothstep(0.06, 0.25, deep) * smoothstep(-0.1, 0.35, noise2(p.xz / 41.0 + 4.0).x);
     let much = max(near * 0.62, riffle * 0.34);
     let white = smoothstep(0.80 - much, 1.15 - much, f + 0.25) * step(0.02, much);
-    // scum the flood carries, drawn out in lines that fold round each other,
-    // and torn water behind and in front of whatever still stands
+    // the flood is torn white against whatever still stands, all the way round
+    // where it meets it, and carries that off down the valley in long tails
     var scum = 0.0;
     if flooded {
-        let fold = noise2(p.xz / 23.0 - vec2(t * 0.07, 0.0)).yz * 11.0 + noise2(p.xz / 7.0 - vec2(t * 0.16, 0.0)).yz * 2.2;
-        let u = p.xz + fold - vec2(t * 2.4, 0.0);
-        let line = 1.0 - abs(noise2(u / vec2(29.0, 8.0)).x * 2.4);
-        let bits = 0.55 + 0.45 * noise2(u * 0.9).x + 0.5 * noise2(u * 2.7).x * fine + 0.35 * noise2(u * 7.0).x * fine;
-        scum = smoothstep(0.62, 1.0, line) * smoothstep(0.35, 0.95, bits) * 0.62;
-        // how long since it went round something, felt out up the valley, each
-        // way a little to the side as eddies wander
-        var wake = 0.0;
-        let wander = noise2(p.xz / 6.0 - vec2(t * 0.35, 0.0)).x * 2.6 + noise2(p.xz / 1.9 - vec2(t * 0.9, 0.0)).x * 0.8;
-        for (var k = 0; k < 6; k++) {
-            let back_ = 0.8 + f32(k) * 2.3;
-            let q_ = p.xz - vec2(back_ + wander * 0.4, wander * (0.25 + 0.16 * f32(k)));
-            wake = max(wake, smoothstep(-0.8, 1.2, land(q_).a - p.y) * (1.0 - back_ / 15.5));
+        let wander = noise2(p.xz / 9.0 - vec2(t * 0.22, 0.0)).x * 2.2 + noise2(p.xz / 2.7 - vec2(t * 0.6, 0.0)).x * 0.9;
+        var wall = 0.0;
+        for (var k = 0; k < 4; k++) {
+            let d = f32(k) * 1.5708 + 0.785;
+            wall = max(wall, smoothstep(-0.2, 1.0, land(p.xz + vec2(cos(d), sin(d)) * (0.9 + 0.35 * wander)).a - p.y));
         }
-        wake = max(wake, smoothstep(-0.8, 1.2, land(p.xz + vec2(1.6 + 0.5 * wander, 0.0)).a - p.y));
-        wake *= mix(0.45, 1.0, smoothstep(0.10, 0.75, noise2(p.xz / vec2(9.0, 3.0) - vec2(t * 0.25, 0.0)).x + 0.30 * noise2(p.xz / vec2(2.6, 1.1) - vec2(t * 0.6, 0.0)).x + 0.45));
-        scum = max(scum, 0.66 * wake * smoothstep(0.25, 1.15, bits + 0.30 * wake));
+        var wake = 0.0;
+        for (var k = 0; k < 9; k++) {
+            let back_ = 1.5 + f32(k) * f32(k) * 0.62;
+            // two tails, one off each side, drawing in behind it
+            let q_ = p.xz - vec2(back_, wander * (0.3 + 0.10 * f32(k)));
+            let l = land(q_).a;
+            let sides = max(land(q_ + vec2(0.0, 1.8)).a, land(q_ - vec2(0.0, 1.8)).a);
+            let rim = smoothstep(-0.2, 1.0, sides - p.y) * mix(1.0, 0.35, smoothstep(-0.2, 1.0, l - p.y));
+            wake = max(wake, rim * exp(-back_ / 13.0));
+        }
+        // piled up a little against the side it comes from
+        wake = max(wake, smoothstep(-0.2, 1.0, land(p.xz + vec2(2.2 + 0.6 * wander, 0.0)).a - p.y));
+        let u = p.xz - vec2(t * 2.6, 0.0);
+        let lace = 1.0 - abs(noise2(u / vec2(3.6, 1.5) + wander * 0.3).x) * 2.2;
+        let lace2 = 1.0 - abs(noise2(u / vec2(1.25, 0.62) + 5.0).x) * 2.2;
+        let froth = mix(0.62, 0.55 * lace + 0.45 * lace2, fine);
+let hit = max(wake, wall) * (0.72 + 0.6 * noise2(p.xz / vec2(7.0, 4.0) - vec2(t * 0.3, 0.0)).x);
+        scum = smoothstep(0.98 - 0.52 * hit, 1.36 - 0.52 * hit, froth) * smoothstep(0.05, 0.6, hit) * 0.80;
+        // and a little of it goes by out in the open, in strings the current draws
+        let string = noise2(vec2(u.x / 46.0, u.y / 2.3 + noise2(u / 37.0).x * 3.0)).x + 0.5 * noise2(u / vec2(14.0, 1.1)).x;
+        scum = max(scum, 0.30 * smoothstep(0.42, 0.80, string) * smoothstep(0.35, 0.85, froth) * smoothstep(0.0, 0.4, noise2(p.xz / 83.0).x + 0.1));
     }
     let edge = smoothstep(0.16, 0.03, abs(deep - 0.10)) * smoothstep(0.1, 0.55, noise2(p.xz * 1.1 - vec2(t * 0.4, 0.0)).x + 0.45 * noise2(p.xz * 3.7).x) * 0.35 * fine;
     c = mix(c, vec3(0.70, 0.72, 0.70) / PI * (amb * PI + env.sun_color.rgb * sun * 0.5), saturate(white * 0.8 + edge) * select(1.0, 0.8, flooded));
-    if flooded { c = mix(c, vec3(0.50, 0.44, 0.36) / PI * (amb * PI + env.sun_color.rgb * sun * 0.5), scum); }
+    if flooded {
+        // straw, bark and splinters ride in the same slack places
+        let u = p.xz - vec2(t * 0.9, 0.0) + noise2(p.xz / 11.0).yz * 5.0;
+        let mat_ = smoothstep(0.10, 0.75, noise2(u / vec2(31.0, 12.0)).x + 0.55 * noise2(u / vec2(9.0, 4.0)).x + scum * 0.7);
+        let bit = noise2(vec2(u.x * 1.9 + u.y * 0.7, u.y * 5.1)).x + 0.6 * noise2(vec2(u.x * 6.3, u.y * 3.1 + u.x)).x;
+        let litter = smoothstep(0.75 - 0.55 * mat_, 0.95 - 0.55 * mat_, bit) * mat_ * (1.0 - smoothstep(0.10, 0.45, size)) + 0.30 * mat_ * smoothstep(0.10, 0.45, size);
+        let stuff = mix(vec3(0.10, 0.070, 0.042), vec3(0.30, 0.24, 0.16), smoothstep(-0.3, 0.4, noise2(u * 2.3 + 9.0).x));
+        c = mix(c, stuff / PI * (amb * PI + env.sun_color.rgb * sun * 0.5), litter * 0.85);
+        c = mix(c, vec3(0.50, 0.44, 0.36) / PI * (amb * PI + env.sun_color.rgb * sun * 0.5), scum);
+    }
     // no hard line where it meets the bank: it thins to wet stones
     c = mix(here.rgb * 0.45, c, smoothstep(0.0, 0.14 + size * 0.05, deep));
     return vec4(c, 0.35);

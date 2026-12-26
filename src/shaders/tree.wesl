@@ -58,6 +58,14 @@ fn vertex(v: In) -> Out {
         p = to.p;
         n = to.n;
         o.stood.w = to.gone;
+        if env.broke.x > 60.0 && to.gone < 0.5 {
+            // the ones that held lean the way it went
+            var s = pcg(u32(foot.x * 13.0) + u32((foot.z + 2000.0) * 17.0));
+            let axis = normalize(vec3((rnd(&s) - 0.5) * 0.7, 0.0, -1.0));
+            let a = mix(0.15, 0.75, rnd(&s)) * saturate(0.4 + high);
+            p = foot + turned(p - foot, axis, a);
+            n = turned(n, axis, a);
+        }
     }
     o.p = p;
     o.clip = view.clip_from_world * vec4(p, 1.0);
@@ -93,6 +101,11 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
         // each a little its own green, and a few have turned
         c = q.rgb * q.rgb * tint * (0.70 + 0.65 * fract(i.uv.w * 7.0));
         c = mix(c, vec3(0.17, 0.13, 0.03) * (0.4 + q.g), 0.55 * smoothstep(0.86, 1.0, fract(i.uv.w * 13.0)));
+        if env.broke.x > 60.0 {
+            // the water has had most of its leaves, and what's left is brown with it
+            if fract(i.uv.w * 29.0) < 0.62 { discard; }
+            c = mix(c, vec3(0.135, 0.105, 0.066) * (0.5 + q.g), 0.62 + 0.3 * fract(i.uv.w * 5.0));
+        }
         // a leaf isn't flat: it's folded down its middle and curls
         n = normalize(n + (q.g - 0.40) * 0.5 * v);
     } else if i.uv.z > 0.2 {
@@ -106,7 +119,8 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
             n = normalize(n + (along * lump.x - down * lump.y) * 0.9 * smoothstep(0.02, 0.004, px));
         }
     }
-    let sun = sunlit(i.stood.xyz, v * 1.2, px) * pilot_shadow(env, i.p);
+    if env.broke.x > 60.0 { c = mix(c, vec3(0.11, 0.085, 0.055), 0.4 * f32(!leaf)); }
+    let sun = select(sunlit(i.stood.xyz, v * 1.2, px), 0.9, env.broke.x > 60.0) * pilot_shadow(env, i.p);
     let nl = dot(n, env.sun.xyz);
     var o = c / PI * env.sun_color.rgb * sun * saturate(nl);
     let sky_seen = pow(saturate(i.color.a), 0.8) * mix(0.65, 1.25, saturate(n.y * 0.5 + 0.5));

@@ -21,6 +21,9 @@ const TREE: Handle<Shader> = bevy::asset::uuid_handle!("6e0a1f0e-3a43-4c0a-9a0f-
 /// Both sides of Main Street, for what gives them back.
 pub const STREET: &str = include_str!("shaders/street.wesl");
 
+/// What still stands after the flood, for its shade.
+const AFTER: &str = include_str!("shaders/after.wesl");
+
 /// The pictures of the town the cars in it need too.
 #[derive(Resource)]
 pub struct Street {
@@ -79,6 +82,10 @@ pub struct TownMaterial {
     #[texture(16, dimension = "3d")]
     #[sampler(17)]
     front: Handle<Image>,
+    /// The valley from above after the flood.
+    #[texture(18)]
+    #[sampler(19)]
+    after: Handle<Image>,
 }
 
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
@@ -133,6 +140,10 @@ pub struct RiverMaterial {
     shadow: Handle<Image>,
     #[uniform(10)]
     from_sun: FromSun,
+    /// The same valley after the flood.
+    #[texture(11)]
+    #[sampler(12)]
+    after: Handle<Image>,
 }
 
 impl Material for RiverMaterial {
@@ -232,10 +243,10 @@ pub fn plugin(app: &mut App) {
     app.add_plugins((MaterialPlugin::<TownMaterial>::default(), MaterialPlugin::<TreeMaterial>::default(), MaterialPlugin::<RiverMaterial>::default()));
     let sun = include_str!("shaders/sunmap.wesl");
     let mut shaders = app.world_mut().resource_mut::<Assets<Shader>>();
-    let _ = shaders.insert(&TOWN, look::shader_with("town.wesl", include_str!("shaders/town.wesl"), &[("sunmap.wesl", sun), ("flood.wesl", crate::breach::FLOOD), ("taken.wesl", crate::breach::TAKEN), ("street.wesl", STREET)]));
+    let _ = shaders.insert(&TOWN, look::shader_with("town.wesl", include_str!("shaders/town.wesl"), &[("after.wesl", AFTER), ("sunmap.wesl", sun), ("flood.wesl", crate::breach::FLOOD), ("taken.wesl", crate::breach::TAKEN), ("street.wesl", STREET)]));
     let _ = shaders.insert(&TOWN_DEPTH, look::shader_with("town_depth.wesl", include_str!("shaders/town_depth.wesl"), &[("flood.wesl", crate::breach::FLOOD)]));
     let _ = shaders.insert(&TREE, look::shader_with("tree.wesl", include_str!("shaders/tree.wesl"), &[("sunmap.wesl", sun), ("flood.wesl", crate::breach::FLOOD), ("taken.wesl", crate::breach::TAKEN)]));
-    let _ = shaders.insert(&RIVER, look::shader_with("river.wesl", include_str!("shaders/river.wesl"), &[("sunmap.wesl", sun), ("flood.wesl", crate::breach::FLOOD)]));
+    let _ = shaders.insert(&RIVER, look::shader_with("river.wesl", include_str!("shaders/river.wesl"), &[("after.wesl", AFTER), ("sunmap.wesl", sun), ("flood.wesl", crate::breach::FLOOD)]));
     app.add_systems(Startup, build).add_systems(PostUpdate, (tell, thin_out));
 }
 
@@ -288,6 +299,65 @@ fn pieces() -> Image {
     }
     lo.extend(hi);
     load::raw(lo, n, 2, 1, TextureFormat::Rgba32Float, 1)
+}
+
+/// The valley from above once the water has gone down: the same picture with
+/// everything it took levelled, and what `stood` in flood.wesl still there.
+fn after(valley: &[u8]) -> Vec<u8> {
+    let raw = load::bytes("bake/pieces.bin");
+    let pieces: Vec<(u32, [f32; 6])> = raw[4..].chunks_exact(28).map(|p| (u32::from_le_bytes(p[..4].try_into().unwrap()), floats(&p[4..])[..6].try_into().unwrap())).collect();
+    let mut map: Vec<half::f16> = bytemuck::pod_collect_to_vec(valley);
+    // a dot is this many metres, and the first is here
+    const DOT: f32 = 1.25;
+    let mut fill = |lo: [f32; 2], hi: [f32; 2], to: &dyn Fn(f32, &mut [half::f16])| {
+        let at = |v: f32, from: f32, most: usize| (((v - from) / DOT).round().max(0.0) as usize).min(most);
+        for z in at(lo[1], -400.0, 640)..at(hi[1], -400.0, 640) {
+            for x in at(lo[0], 480.0, 1024)..at(hi[0], 480.0, 1024) {
+                let k = (z * 1024 + x) * 4;
+                to(480.0 + (x as f32 + 0.5) * DOT, &mut map[k..k + 4]);
+            }
+        }
+    };
+    let f = half::f16::from_f32;
+    for (_, b) in &pieces {
+        fill([b[0] - 2.0, b[2] - 2.0], [b[3] + 2.0, b[5] + 2.0], &|x, m| m.copy_from_slice(&[f(0.16), f(0.12), f(0.08), f(-0.004 * x - 0.6)]));
+    }
+    for (id, (sort, b)) in pieces.iter().enumerate() {
+        let id = id as u32;
+        if !stood(id, *sort) {
+            continue;
+        }
+        // a house has floated a little way (the same dice as in town.wesl)
+        let mut by = [0.0; 2];
+        if *sort == 2 {
+            let mut s = pcg(id * 7 + 77);
+            let r: [f32; 6] = std::array::from_fn(|_| rnd(&mut s));
+            by = [r[3] * 9.0, (r[5] - 0.5) * 6.0];
+        }
+        let top = f(b[4] - if *sort == 2 { 2.0 } else { 0.6 });
+        fill([b[0] + by[0], b[2] + by[1]], [b[3] + by[0], b[5] + by[1]], &|_, m| m.copy_from_slice(&[f(0.30), f(0.24), f(0.18), top]));
+    }
+    bytemuck::cast_slice(&map).to_vec()
+}
+
+/// The shaders' dice, and what flood.wesl says still stands.
+fn pcg(v: u32) -> u32 {
+    let s = v.wrapping_mul(747796405).wrapping_add(2891336453);
+    let w = ((s >> ((s >> 28) + 4)) ^ s).wrapping_mul(277803737);
+    (w >> 22) ^ w
+}
+fn rnd(s: &mut u32) -> f32 {
+    *s = pcg(*s);
+    *s as f32 / 4294967296.0
+}
+fn stood(id: u32, sort: u32) -> bool {
+    let k = rnd(&mut pcg(id.wrapping_mul(48271).wrapping_add(3)));
+    match sort {
+        1 => matches!(id, 16 | 48 | 51 | 52 | 53 | 55) || (!matches!(id, 54 | 56) && k < 0.5),
+        2 => k < 0.42,
+        5 => true,
+        _ => false,
+    }
 }
 
 /// What the flood throws up as it goes through: boards, beams, bricks and bits
@@ -364,7 +434,10 @@ pub fn build(
     let (cars, sides) = (images.add(crate::cars::table(&mayhem)), images.add(crate::cars::sides()));
     let air = images.add(load::raw(load::bytes("bake/street_air.rgba16f"), 117, 12, 9, TextureFormat::Rgba16Float, 1));
     commands.insert_resource(Street { picture: street.clone(), shadow: shadow.clone(), from_sun, cars: cars.clone(), sides: sides.clone(), air });
+    let valley = load::bytes("bake/valley_above.rgba16f");
+    let after = images.add(load::raw(after(&valley), 1024, 640, 1, TextureFormat::Rgba16Float, 1));
     let stone = stones.add(TownMaterial {
+        after: after.clone(),
         env: *env,
         scan_color: maps.scan_color.clone(),
         scan_shape: maps.scan_shape.clone(),
@@ -385,12 +458,13 @@ pub fn build(
     };
     let (bark, bark_shape, twigs) = (tiled("trunk"), tiled("trunk_shape"), tiled("twigs"));
     let river = rivers.add(RiverMaterial {
+        after: after.clone(),
         env: *env,
         sky: maps.sky.clone(),
         above: maps.above.clone(),
         sun: maps.air_sun.clone(),
         light: maps.air_light.clone(),
-        valley: images.add(load::raw(load::bytes("bake/valley_above.rgba16f"), 1024, 640, 1, TextureFormat::Rgba16Float, 1)),
+        valley: images.add(load::raw(valley, 1024, 640, 1, TextureFormat::Rgba16Float, 1)),
         shadow: shadow.clone(),
         from_sun,
     });

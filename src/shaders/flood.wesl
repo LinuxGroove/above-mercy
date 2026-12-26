@@ -117,7 +117,7 @@ fn flood_mist(p: vec3<f32>, sun: vec3<f32>) -> vec2<f32> {
     let tall = saturate((noise3(g) * 0.65 + noise3(g * 2.3 + 5.0) * 0.35 - 0.40) * 3.2);
     let back = max(-u - 10.0, 0.0);
     let rise = 5.0 + 17.0 * tall + 8.0 * (1.0 - exp(-back / 60.0));
-    let d = 0.036 * (0.12 + 1.15 * tall) * exp(-max(h, 0.0) / rise) * (1.0 - smoothstep(2.0, 24.0 + 14.0 * tall, u)) * exp(-back / 80.0) * smoothstep(7.0, 14.0, t) * (1.0 - 0.75 * smoothstep(60.0, 100.0, t));
+    let d = 0.031 * (0.08 + 1.15 * tall) * exp(-max(h, 0.0) / rise) * (1.0 - smoothstep(2.0, 24.0 + 14.0 * tall, u)) * exp(-back / 52.0) * smoothstep(7.0, 14.0, t) * (1.0 - 0.75 * smoothstep(60.0, 100.0, t));
     // and torn off its top, low and thick there, trailing behind
     let top = (u + 24.0) / 13.0;
     let spume = 0.075 * exp(-top * top) * exp(-max(h, 0.0) / 5.0) * tall * (1.0 - smoothstep(50.0, 60.0, t)) * smoothstep(12.0, 18.0, t);

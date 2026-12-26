@@ -21,6 +21,9 @@ import bevy_pbr::render::mesh_view_bindings::view;
 // the rooms behind the windows: each one's picture as a root, and how deep it is
 @group(3) @binding(14) var rooms: texture_2d_array<f32>;
 @group(3) @binding(15) var rooms_sampler: sampler;
+// what still stands after the flood (after.wesl)
+@group(3) @binding(18) var after: texture_2d<f32>;
+@group(3) @binding(19) var after_sampler: sampler;
 
 struct In {
     @location(0) position: vec3<f32>,
@@ -42,12 +45,40 @@ struct Out {
     // where it is now, once the water has it, and how far gone it is
     @location(6) at: vec4<f32>,
     @location(7) torn: f32,
+    // what the flood knocked out of it: the middle, and how far round that
+    @location(8) @interpolate(flat) bite: vec4<f32>,
 };
 
 // boards, bricks and bits of roof: thick on the water behind the front once it
 // has been through the first of the town, in rafts, each again and again
 fn thrown(p: vec3<f32>, n: vec3<f32>, id: u32) -> Taken {
-    if env.broke.x > 60.0 { return adrift(p * 1.15, n, vec3(0.0), id, 0.10, 0.10); }
+    if env.broke.x > 60.0 {
+        var s = pcg(id * 31337u + 3u);
+        // a few big pieces, and all the rest is bits
+        let size = mix(0.28, 1.0, pow(rnd(&s), 2.5));
+        if rnd(&s) > 0.62 { return adrift(p * size, n, vec3(0.0), id, 0.02, 0.10); }
+        // most of it has fetched up against whatever still stands in its way
+        for (var k = 0; k < 8; k++) {
+            let b = 1u + u32(rnd(&s) * 61.99);
+            if !stood(b, 1) { continue; }
+            let lo = textureLoad(pieces, vec2(i32(b), 0), 0).xyz;
+            let hi = textureLoad(pieces, vec2(i32(b), 1), 0).xyz;
+            let out_ = pow(rnd(&s), 1.7);
+            let wide = (hi.z - lo.z) * 0.5;
+            let side = (rnd(&s) * 2.0 - 1.0);
+            // banked up like snow: deepest in the middle, trailing off each end
+            // (or gone round into the slack water behind)
+            let behind = rnd(&s) < 0.45;
+            let at = vec2(select(lo.x - 0.5 - out_ * 6.5 * (1.15 - side * side), hi.x + 0.4 + out_ * 9.0 * (1.1 - side * side), behind), (lo.z + hi.z) * 0.5 + side * (wide + 2.5 * out_));
+            let y = low(at.x) + 19.5 * fallen(env.broke.x) + (1.0 - out_) * 0.55 * rnd(&s) - 0.05 + 0.03 * sin(env.broke.x * 0.8 + 7.0 * rnd(&s));
+            let tip = normalize(vec3(rnd(&s) - 0.5, 0.1, rnd(&s) - 0.5));
+            let lean_ = 0.75 * (1.0 - out_) * rnd(&s) * select(1.0, 0.25, behind);
+            let yaw = 1.57 + (rnd(&s) - 0.5) * 2.2;
+            let up = vec3(0.0, 1.0, 0.0);
+            return Taken(vec3(at.x, y, at.y) + turned(turned(p * size, up, yaw), tip, lean_), turned(turned(n, up, yaw), tip, lean_), 0.6, 0.0);
+        }
+        return Taken(LOST, n, 1.0, 0.0);
+    }
     var s0 = pcg(id * 7919u);
     let life = 6.0 + 4.0 * rnd(&s0);
     let phase = env.broke.x / life + rnd(&s0);
@@ -91,6 +122,7 @@ fn vertex(v: In) -> Out {
     var o: Out;
     o.p = v.position;
     var to = Taken(v.position, v.normal.xyz, 0.0, 0.0);
+    o.bite = vec4(0.0);
     if env.broke.x > 20.0 {
         let id = u32(max(v.normal.w, 0.0) * 32767.0 + 0.5);
         if id >= 4000u {
@@ -101,6 +133,14 @@ fn vertex(v: In) -> Out {
             let hi = textureLoad(pieces, vec2(i32(id), 1), 0);
             let sort = i32(lo.w + 0.5);
             if stood(id, sort) {
+                // the side it hit gave way, on all but the tall ones people
+                // got up on
+                if sort == 1 && id != 48u && id != 55u && !(id > 50u && id < 54u) && env.broke.x > 60.0 {
+                    var s = pcg(id * 991u + 13u);
+                    let r = mix(3.5, 9.0, rnd(&s));
+                    let near_ = rnd(&s) < 0.55;
+                    o.bite = vec4(mix(lo.x, hi.x, select(0.75, 0.05, near_) + 0.2 * rnd(&s)), hi.y - r * 0.15, select(lo.z, hi.z, rnd(&s) > 0.5), r);
+                }
                 if sort == 2 {
                     // a house floats a little way before it grounds again
                     let c = (lo.xyz + hi.xyz) * 0.5;
@@ -501,6 +541,18 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
     } else if i.make.z < 0.01 {
         c *= 0.82 + 0.36 * worn;
     }
+    if i.bite.w > 0.0 {
+        // broken off along its courses, raw where it broke
+        let q = p - i.bite.xyz;
+        let brick = floor(p * vec3(2.2, 6.0, 2.2) + 0.5);
+        let ragged = (noise3(p * 0.42 + 9.0) - 0.5) * 6.5 + (noise3(p * 1.3) - 0.5) * 2.2 + hash2(brick.xy + brick.z * 7.0).x * 0.32;
+        let off = length(q * vec3(1.0, 0.85, 1.0)) - i.bite.w + ragged;
+        if off < 0.0 { discard; }
+        c = mix(c, vec3(0.26, 0.15, 0.10) * (0.7 + 0.6 * noise3(p * 5.0)), (1.0 - smoothstep(0.10, 0.55, off)) * 0.8);
+        c *= mix(0.55, 1.0, smoothstep(0.0, 2.2, off));
+        // no light but what comes in through the hole
+        if dot(ng, v) < 0.0 { c = vec3(0.10, 0.085, 0.07) * (0.5 + noise3(p * 0.7)); }
+    }
     if env.broke.x > 60.0 && p.y < 9.9 {
         // everything the water stood over is the color of it, with a line for
         // each time it stopped on its way down
@@ -508,7 +560,7 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
         let high_ = p.y - now;
         let ragged = fbm(vec3(p.x * 0.35, 3.0, p.z * 0.35)) * 1.6;
         let marks = smoothstep(0.32, 0.5, abs(fract((p.y + ragged * 0.35) * 0.62) - 0.5));
-        let mud = saturate(0.42 + 0.35 * runs + 0.18 * marks) * (1.0 - 0.5 * smoothstep(1.0, 9.0, high_));
+        let mud = saturate(0.55 + 0.40 * runs + 0.18 * marks) * (1.0 - 0.55 * smoothstep(1.0, 9.0, high_));
         c = mix(c, vec3(0.150, 0.112, 0.074), mud);
         let wet = 1.0 - smoothstep(0.35, 0.9, high_ - ragged * 0.5);
         c *= mix(1.0, 0.42, wet);
@@ -523,6 +575,7 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
     s.n = n;
     s.albedo = c;
     s.sun = select(sunlit(p, ng, px), 0.75, gone > 0.999);
+    if env.broke.x > 60.0 { s.sun = max(s.sun, after_sun(i.at.xyz + ng * 1.6)); }
     let l = i.light.rgb;
     s.ambient = mix(l * l * 32.0, vec3(1.7, 1.75, 2.0) * (0.75 + 0.35 * ng.y), gone * 0.7);
     s.ao = i.light.a;
