@@ -43,7 +43,7 @@ tools/bake/all.sh WORK 40                              # bakes the light, meshes
 | `src/water.rs` | Leaks as jets: the mist worked out in a grid each frame, and up to 1.5 million spray quads placed by the vertex shader |
 | `src/air.rs`, `src/smooth.rs` | Haze and light shafts, the film grade, and gathering frames into smooth edges |
 | `src/hud.rs` | The clock, people out, dam strength, grout |
-| `src/pause.rs` | Pausing, quitting, F11, and holding the mouse |
+| `src/pause.rs` | Pausing and its menu (Keep flying, Start over, Quit), F11, and holding the mouse. A line is chosen in `Last`, so the press that chose it does nothing in the game |
 | `src/touch.rs`, `touch/glass.rs` | Playing by touch, as in Potluck: two sticks with glass buttons round them, into `Sticks` |
 | `android/`, `crates/android/` | The app round the game on Android, and the library it loads |
 | `snap/`, `.github/workflows/`, `tools/version.sh`, `tools/pack-assets.sh` | Builds: the version from git, and the assets every build ships (only the scans `load.rs` and `cliffs.rs` name) |

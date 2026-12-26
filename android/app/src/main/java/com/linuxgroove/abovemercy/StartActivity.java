@@ -71,6 +71,12 @@ public class StartActivity extends Activity {
             return;
         }
         gone = false;
+        if (Loading.left(this).delete()) {
+            // they quit, so there's nothing to look into
+            prefs.edit().remove("started").apply();
+            finish();
+            return;
+        }
         setContentView(Loading.view(this));
         // Android takes a moment to write down why
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
@@ -93,6 +99,7 @@ public class StartActivity extends Activity {
     private void play() {
         playing = true;
         Loading.drawn(this).delete();
+        Loading.left(this).delete();
         prefs.edit().putLong("started", System.currentTimeMillis()).apply();
         startActivity(new Intent(this, MainActivity.class));
         overridePendingTransition(0, 0);

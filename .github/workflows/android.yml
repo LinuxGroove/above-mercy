@@ -12,6 +12,7 @@ on:
       - .github/workflows/android.yml
       - android/**
       - crates/android/**
+      - src/pause.rs
       - src/touch.rs
       - src/touch/**
       - src/load.rs
@@ -158,7 +159,7 @@ jobs:
                   black.append(f)
           # small enough to read out of the log, where the zip can't be reached
           sheet = Image.new("RGB", (1200, 810))
-          for k, n in enumerate(["started", "rising", "grouting", "paused", "back"]):
+          for k, n in enumerate(["started", "rising", "grouting", "paused", "back", "quit"]):
               try:
                   i = Image.open(f"build/android-smoke/{n}.png").convert("RGB")
               except OSError:

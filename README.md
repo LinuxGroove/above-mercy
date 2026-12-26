@@ -15,7 +15,7 @@ Right now this is the look test: one view of the dam, in real time, against the 
 | Rise | A or LT | Space | Rise, or push the left stick out onto it |
 | Sink | B or LB | Ctrl, Shift or C | Sink |
 | Spray grout | RT | Left click | Hold Grout and drag to aim |
-| Pause | Start | Escape | The button at the top left |
+| Pause, start over, quit | Start | Escape | The button at the top left |
 
 The same list is on the screen until you've used each one, and on the pause page. F11 switches between a window and the whole screen, and `--windowed` starts in a window. It needs a graphics card with Vulkan (Metal on a Mac, DirectX 12 or Vulkan on Windows).
 

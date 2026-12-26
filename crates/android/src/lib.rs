@@ -34,7 +34,7 @@ fn android_main(app: AndroidApp) {
         }));
     }
     let _ = ANDROID_APP.set(app);
+    // once this returns the activity closes, and takes this process with it:
+    // the next start needs a fresh one (MainActivity)
     above_mercy::run();
-    // Android would keep this process for the next start, which needs a fresh one
-    std::process::exit(0);
 }

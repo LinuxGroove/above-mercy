@@ -216,7 +216,7 @@ fn fingers(mut f: ResMut<Fingers>, mut news: MessageReader<TouchInput>, windows:
 /// How many of the picture's lines a finger's are: Android draws the game's
 /// picture smaller than the screen fingers are on (MainActivity).
 #[derive(Resource)]
-struct Scale(f32);
+pub struct Scale(pub f32);
 
 /// A mouse as one finger, to try all this at a desk (`--touch`).
 fn mouse_finger(buttons: Res<ButtonInput<MouseButton>>, windows: Query<(Entity, &Window), With<PrimaryWindow>>, mut news: MessageWriter<TouchInput>, mut last: Local<Option<Vec2>>) {
