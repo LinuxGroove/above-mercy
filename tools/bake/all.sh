@@ -14,6 +14,8 @@ python maps.py "$1" "$out"
 python foam.py "$out"
 python town.py "$1/town.pkl"
 python trees.py "$1/trees.pkl" "$out"
+python cars_more.py "$1"
+python cars_made.py "$1"
 python cars.py "$1" "$out"
 python town_light.py "$1" "$out" "${2:-40}"
 python solid.py "$1" "$out" ../../assets/cliffs

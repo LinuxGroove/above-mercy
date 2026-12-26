@@ -84,17 +84,33 @@ PAINTS = [
 ]
 
 
+# the ones worth stopping for: who's in which spot, in what, and whether
+# there's metal in the paint
+SHOW = {
+    16: ("zz_camaro", (0.62, 0.34, 0.012), False), 17: ("zz_cobra", (0.007, 0.032, 0.20), True), 18: ("zz_mustang", (0.30, 0.012, 0.010), False),
+    12: ("zz_corvette", (0.44, 0.085, 0.008), True), 24: ("zz_vette69", (0.68, 0.68, 0.66), False), 23: ("zz_mustang26", (0.004, 0.10, 0.12), True),
+}
+
+
 def park(spots):
     """Which car stands in each spot, in what paint, and its triangles there."""
     about = pickle.load(open(SRC + "/cars.pkl", "rb"))
     rng = np.random.default_rng(21)
+    names = [a[0] for a in about]
+    usual = sum(not n.startswith("zz_") for n in names)
     out, was = [], []
-    for piece, M in spots:
+    for spot, (piece, M) in enumerate(spots):
         # none like the last few along
-        k = next(k for k in rng.permutation(len(about)) if k not in was)
+        k = next(k for k in rng.permutation(usual) if k not in was)
         was = (was + [k])[-5:]
-        name, lo, hi, v, c, kind = about[k]
         paint = np.array(PAINTS[int(rng.integers(len(PAINTS)))]) * rng.uniform(0.85, 1.1)
+        dice = None
+        if spot in SHOW:
+            name, paint, metal = SHOW[spot]
+            k = names.index(name)
+            # dice that car.wesl reads as clean, with or without flakes
+            dice = 0.0785 if metal else 0.002
+        name, lo, hi, v, c, kind = about[k]
         # they were made to face down the street the way it's driven, on the right
         east = M[1, 3] < YM
         a = (0.0 if east else np.pi) + rng.normal(0, 0.012)
@@ -102,7 +118,7 @@ def park(spots):
         R = np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1]])
         at = np.array([x, y, ground(x) + 0.012])
         c = np.where((kind == 0)[:, None], paint, c)
-        out.append({"model": int(k), "piece": piece, "at": at, "turn": a, "paint": paint, "lo": lo, "hi": hi, "v": v @ R.T + at, "c": c, "R": R})
+        out.append({"model": int(k), "piece": piece, "at": at, "turn": a, "paint": paint, "dice": dice, "lo": lo, "hi": hi, "v": v @ R.T + at, "c": c, "R": R})
     return out
 
 
@@ -352,7 +368,7 @@ if __name__ == "__main__":
         f.write(struct.pack("<I", len(parked)))
         for c in parked:
             half = (c["hi"] - c["lo"]) / 2
-            f.write(struct.pack("<2I8f", c["model"], c["piece"], c["at"][0], c["at"][2], -c["at"][1], c["turn"], *c["paint"], rng.random()))
+            f.write(struct.pack("<2I8f", c["model"], c["piece"], c["at"][0], c["at"][2], -c["at"][1], c["turn"], *c["paint"], (rng.random(), c["dice"])[c["dice"] is not None]))
             for n in faces:
                 n = c["R"] @ n
                 a = c["R"].T @ n

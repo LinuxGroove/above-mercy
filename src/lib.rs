@@ -274,7 +274,7 @@ fn shot(mut commands: Commands, asked: Res<Asked>, target: Res<Shot>, mut frame:
 
 /// Runs the dam's troubles in even steps.
 fn play(time: Res<Time>, asked: Res<Asked>, film: Option<Res<film::Film>>, story: Option<Res<story::Story>>, mut wall: ResMut<cracks::Wall>, mut left: Local<f32>) {
-    if (asked.shot.is_some() && asked.bench.is_none() && film.is_none()) || wall.over() || story.is_some_and(|s| s.scene == story::Scene::Opening) {
+    if (asked.shot.is_some() && asked.bench.is_none() && film.is_none()) || wall.over() || story.is_some_and(|s| matches!(s.scene, story::Scene::Morning | story::Scene::Opening)) {
         return;
     }
     *left = (*left + time.delta_secs()).min(0.1);

@@ -3,7 +3,7 @@
 from): what each surface is, how open every corner is to the light round it,
 three sizes of each, and the shadow each throws on itself facing either way.
 
-    python cars.py WORK ../../assets/bake/     # WORK/cars/*.blend"""
+    python cars.py WORK ../../assets/bake/     # WORK/cars/*.blend, zz_*.npz (cars_more.py)"""
 import glob
 import os
 import pickle
@@ -21,7 +21,7 @@ from tri import cut
 
 SRC, OUT = sys.argv[1], sys.argv[2]
 # the shaders' numbers for what a surface is (car.wesl)
-PAINT, GLASS, PLASTIC, CHROME, TIRE, WHEEL, CLEAR, LENS, LAMP, PLATE, MIRROR, WOOD, INSIDE = range(13)
+PAINT, GLASS, PLASTIC, CHROME, TIRE, WHEEL, CLEAR, LENS, LAMP, PLATE, MIRROR, WOOD, INSIDE, STRIPE = range(14)
 KIND = {
     "Body": PAINT, "Paint_White": PLASTIC, "Body_Glass": GLASS, "Chrome": CHROME, "Chrome_Satin": CHROME, "Steel": CHROME,
     "Tire": TIRE, "Steel_Wheel": WHEEL, "Rim_Black": WHEEL, "Lens_Clear": CLEAR, "Lens_Red": LENS, "Lens_Amber": LENS,
@@ -83,6 +83,27 @@ def load(path):
             look = np.array([*c, b["Roughness"].default_value, b["Metallic"].default_value, kind, *wheel], np.float32)
             parts.append((v[g], f[g], look, inside, o.name))
     return parts, plates
+
+
+def more(path):
+    """The same from cars_more.py, whether you see in through its windows, and
+    whether it has a roof to hide its seats."""
+    d = np.load(path)
+    v, n, c, i = d["v"], d["n"], d["c"], d["i"]
+    _, one, k = np.unique(np.column_stack([np.round(c, 4), i]), axis=0, return_index=True, return_inverse=True)
+    k = k.ravel()
+    return [(v[k == j], n[k == j], c[a], bool(i[a]), "") for j, a in enumerate(one)], list(d["plates"]), bool(d["see"]), "cobra" not in path
+
+
+def board(t):
+    """A plate that's ready made: two triangles, seen the right way round."""
+    n = np.cross(t[0, 1] - t[0, 0], t[0, 2] - t[0, 0])
+    n *= np.sign(n[0] * t[..., 0].mean()) / np.linalg.norm(n)
+    q = t.reshape(-1, 3)
+    lo, hi = q.min(0), q.max(0)
+    across = (q[:, 1] - lo[1]) / (hi[1] - lo[1])
+    uv = np.stack([across if n[0] > 0 else 1 - across, 1 - (q[:, 2] - lo[2]) / (hi[2] - lo[2])], 1)
+    return t, np.tile(n, (2, 3, 1)).astype(np.float32), uv.reshape(2, 3, 2).astype(np.float32)
 
 
 def plate(v):
@@ -172,13 +193,17 @@ def pack(sc, solid, v, n, look, uv):
     return o, inv.reshape(-1, 3)
 
 
-def fewer(v, look, want):
+def fewer(v, look, want, weld=0.001):
     """The same shape in about this many triangles, for far off."""
     out = []
     for c in np.unique(look, axis=0):
         g = (look == c).all(1)
         t = v[g]
-        q, i = np.unique(np.round(t.reshape(-1, 3), 3), axis=0, return_inverse=True)
+        q, i = np.unique(np.round(t.reshape(-1, 3) / weld), axis=0, return_inverse=True)
+        q, i = q * weld, i.reshape(-1, 3)
+        i = i[(i[:, 0] != i[:, 1]) & (i[:, 1] != i[:, 2]) & (i[:, 2] != i[:, 0])]
+        if not len(i):
+            continue
         m = bpy.data.meshes.new("m")
         m.from_pydata(q.tolist(), [], i.reshape(-1, 3).tolist())
         m.validate()
@@ -270,21 +295,22 @@ def plates(path):
 
 if __name__ == "__main__":
     meshes, dark, about, sides = [], [], [], []
-    for path in sorted(glob.glob(SRC + "/cars/*.blend")):
-        name = os.path.basename(path)[:-6]
-        parts, was = load(path)
-        solid = np.concatenate([v for v, _, c, _, _ in parts if c[5] not in (GLASS, CLEAR)])
+    for path in sorted(glob.glob(SRC + "/cars/*.blend")) + sorted(glob.glob(SRC + "/cars/zz_*.npz")):
+        name = os.path.splitext(os.path.basename(path))[0]
+        fine = path.endswith(".npz")
+        parts, was, clear, roof = more(path) if fine else (*load(path), True, True)
+        solid = np.concatenate([v for v, _, c, _, _ in parts if c[5] != CLEAR and not (c[5] == GLASS and clear)])
         sc = scene(solid)
         V, N, C, U, T, I = [], [], [], [], [], []
         for v, n, c, inside, _ in parts:
             plain = np.zeros((len(v), 3, 2), np.float32)
             V.append(v), N.append(n), C.append(np.tile(c, (len(v), 1))), U.append(plain), I.append(np.full(len(v), inside))
         for v in was:
-            t, n, uv = plate(v)
+            t, n, uv = board(v) if fine else plate(v)
             V.append(t), N.append(n), U.append(uv), I.append(np.zeros(2, bool))
             C.append(np.tile(np.array([0.8, 0.8, 0.8, 0.35, 0, PLATE, 0, 0], np.float32), (2, 1)))
         V, N, C, U, I = [np.concatenate(q) for q in (V, N, C, U, I)]
-        see = np.isin(C[:, 5], (GLASS, CLEAR))
+        see = np.isin(C[:, 5], (GLASS, CLEAR) if clear else (CLEAR,))
         # up close: panels cut fine enough to hold the light at their corners
         big = (np.linalg.norm(V - np.roll(V, -1, 1), axis=2).max(1) > 0.14) & ~see & ~I & (C[:, 5] != PLATE)
         near = [(V[~big & ~see], N[~big & ~see], C[~big & ~see], U[~big & ~see])]
@@ -296,10 +322,15 @@ if __name__ == "__main__":
         near = [np.concatenate(q) for q in zip(*near)]
         glass = (V[see], N[see], C[see], U[see])
         # further off the windows are only dark, with nothing behind them
-        out = ~I & (C[:, 5] != CLEAR)
+        out = ~(I & roof) & (C[:, 5] != CLEAR)
         mid = (V[out], N[out], C[out], U[out])
+        if fine:
+            g = out & (C[:, 5] != PLATE)
+            f = fewer(V[g], C[g], 40000, 0.002)
+            g = out & ~g
+            mid = tuple(np.concatenate(q) for q in zip((*f, np.zeros((len(f[0]), 3, 2), np.float32)), (V[g], N[g], C[g], U[g])))
         g = out & (C[:, 5] != PLATE)
-        f = fewer(V[g], C[g], 2600)
+        f = fewer(V[g], C[g], 2600, 0.012 if fine else 0.001)
         far = (*f, np.zeros((len(f[0]), 3, 2), np.float32))
         got = [pack(sc, solid, *q) for q in (near, glass, mid, far)]
         meshes += got

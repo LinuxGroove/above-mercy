@@ -45,7 +45,7 @@ fn car_in(p: vec3<f32>, r: vec3<f32>) -> vec4<f32> {
     let u = (q.x - at.x) * cos(at.w) / 6.0 + 0.5;
     if u < 0.0 || u > 1.0 { return vec4(0.0); }
     let model = textureLoad(cars, vec2(k, 3), 0).w;
-    let v = (model + 1.0 - clamp(up / 2.25, 0.01, 0.99)) / 13.0;
+    let v = (model + 1.0 - clamp(up / 2.25, 0.01, 0.99)) / (f32(textureDimensions(sides).y) / 96.0);
     let rest = textureSampleLevel(sides, sky_sampler, vec2(clamp(u, 0.01, 0.99) * 0.5, v), 0.0).rgb;
     let paint = textureSampleLevel(sides, sky_sampler, vec2(clamp(u, 0.01, 0.99) * 0.5 + 0.5, v), 0.0).rg;
     // lit by what falls on this side of it, and shining a little

@@ -24,3 +24,12 @@ Changed for the game by `tools/bake/cars.py`: new license plates, new paint, pan
 | suv_1965 | 42eae84c48f51f80e34673a4de22f20bb9af11a60d292d8acfc31e00403ad9da |
 | van_1992 | aac7d4eda1642c7713f670ed1f02ec8e40851bd61de4660bea9a9d53692d068a |
 | wagon_1980 | c0f87817b856490b3e09dca388fb8d2104012d0f92f4e8e4e975c63c6f6e1bc3 |
+
+Four more, each changed a good deal (`tools/bake/cars_more.py`; badges and lettering removed), all **CC BY 4.0** (https://creativecommons.org/licenses/by/4.0/), pages and notes in `tools/bake/cars_src/SOURCES.md`:
+
+- Shelby Cobra 427 by **dmitry04**
+- Ford Mustang Mach 1 by **BaldGuyMartin** (its door shut, and its nose made a 1969's)
+- Camaro 1969 SS by **pixeluvw**
+- Chevrolet Corvette C8 Stingray by **source5525** (Hyap)
+
+The 1969 Corvette and the 2026 Mustang are made by `tools/bake/cars_made.py` and are our own; a photo scan by **Austin Beaulier** (CC BY 4.0) helped with the Corvette's proportions, and none of it is in the game.

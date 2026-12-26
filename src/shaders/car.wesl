@@ -33,6 +33,8 @@ const PLATE = 9;
 const MIRROR = 10;
 const WOOD = 11;
 const INSIDE = 12;
+// a second color under the same lacquer
+const STRIPE = 13;
 
 struct In {
     @builtin(instance_index) instance: u32,
@@ -162,16 +164,18 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
     let blot = fbm(q * vec3(2.1, 3.3, 2.1) + dice * 50.0);
     let low = smoothstep(0.78, 0.16, q.y + (blot - 0.5) * 0.55);
     let film = smoothstep(0.35, 0.8, fbm(q * 0.9 + dice * 31.0)) * saturate(on.y * 1.2);
-    let dirty = 0.35 + 0.65 * fract(dice * 13.0);
+    // a few are washed every weekend
+    let dirty = select(0.35 + 0.65 * fract(dice * 13.0), 0.05, fract(dice * 13.0) < 0.03);
     var dust = saturate(low * 0.42 * dirty + film * 0.10 * dirty);
     // the lacquer: how much there is, and how smooth
     var coat = 0.0;
     var coat_rough = 0.05;
     var flake = 0.0;
+    var hollow = 1.0;
     let to_wheel = q.xy - vec2(i.own_n.w * 4.0, i.make.z);
     let see = 1.0 - smoothstep(0.004, 0.016, px);
-    if kind == PAINT {
-        c = r0.rgb;
+    if kind == PAINT || kind == STRIPE {
+        if kind == PAINT { c = r0.rgb; }
         coat = 1.0;
         rough = 0.42;
         // most have metal in them, which brightens where it faces you
@@ -237,7 +241,7 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
             c *= 1.0 - 0.85 * deep;
             ao *= 1.0 - 0.6 * deep;
         }
-        dust = saturate(0.20 * dirty + 0.35 * smoothstep(0.82, 1.0, far) * blot);
+        dust = saturate(0.20 * dirty + 0.35 * smoothstep(0.82, 1.0, far) * blot * min(dirty * 2.8, 1.0));
     } else if kind == WHEEL {
         let radius = max(i.make.z, 0.2);
         c = mix(c, vec3(0.52, 0.53, 0.54), step(0.2, c.r));
@@ -272,6 +276,12 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
     } else {
         // moulded plastic and rubber, gone a little grey in the sun
         c = max(c, vec3(0.016)) * (0.9 + 0.35 * blot);
+        // the gaps between panels, and what's behind a grille: only dark
+        if rough > 0.97 {
+            c = vec3(0.003);
+            hollow = 0.1;
+            dust = 0.0;
+        }
         rough = clamp(rough, 0.45, 0.8);
     }
     c = mix(c, vec3(0.27, 0.215, 0.145), dust);
@@ -310,10 +320,10 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
     let lit = env.sun_color.rgb * sun;
     // under the lacquer
     let body = c * (1.0 - metal) * (1.0 - 0.45 * flake);
-    let f0 = mix(vec3(0.04), c, metal) + c * flake * 0.55;
+    let f0 = mix(vec3(0.04) * hollow, c, metal) + c * flake * 0.55;
     var o = body / PI * (lit * nl + ambient);
     o += ggx(n, v, env.sun.xyz, max(rough, 0.08), f0) * lit;
-    let give = env_brdf(rough, nv, f0);
+    let give = env_brdf(rough, nv, f0) * hollow;
     // dull things give back the light that falls on them; only smooth ones a picture
     let dull = falls(i.car, normalize(mix(r * vec3(1.0), n, 0.35))) / PI;
     var back = dull;
