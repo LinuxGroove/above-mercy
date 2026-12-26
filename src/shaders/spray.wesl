@@ -21,6 +21,10 @@ struct Air {
 
 @group(0) @binding(9) var drops: texture_2d_array<f32>;
 @group(0) @binding(10) var drops_sampler: sampler;
+// the front of the flood, as torrent.wesl has it
+@group(0) @binding(11) var shape: texture_3d<f32>;
+@group(0) @binding(12) var churn: texture_3d<f32>;
+@group(0) @binding(13) var shape_sampler: sampler;
 
 const PER = 7u;
 const LIFE = 7.5;
@@ -56,20 +60,25 @@ fn lake_through(kind: f32, s: ptr<function, u32>, a: f32) -> Start {
     let left = env.broke.x - a;
     if left < 0.0 { return o; }
     if kind > 3.5 {
-        // off the front going down the valley: torn from its crest, and driven
-        // out from its foot
+        // off the front going down the valley: from wherever the water is torn,
+        // going the way it goes there
         if left < 7.0 { return o; }
-        let foot = kind > 4.5;
+        let low_ = kind > 4.5;
         var z = mix(-250.0, 250.0, rnd(s));
-        if rnd(s) < 0.6 { z = -96.0 + gauss(s) * 42.0; }
-        let up = select(6.0 + 62.0 * rnd(s) * rnd(s), 5.0 * rnd(s), foot);
-        let r = ridden(left, z, up);
-        let cl = saturate((noise3(vec3(z / 8.0, left * 1.1, up / 9.0)) * 0.7 + noise3(vec3(z / 2.9, left * 2.6, up / 3.0)) * 0.3 - 0.34) * 2.6);
+        if rnd(s) < 0.6 { z = -96.0 + gauss(s) * 36.0; }
+        let a = select(-2.0 + 50.0 * rnd(s), -6.0 + 16.0 * rnd(s), low_);
+        let at = vec3((z + 96.0) / FRONT_WIDE + 0.5, (a - FRONT_FROM) / FRONT_TALL, left / FRONT_LONG);
+        let c = textureSampleLevel(churn, shape_sampler, at, 0.0);
+        if c.a < 0.9 { return o; }
+        let h = textureSampleLevel(shape, shape_sampler, at, 0.0).r;
+        let q = vec3(z, left * 9.0, a) / 2.6;
+        let torn = smoothstep(0.32, 0.95, c.r + 0.5 * (noise3(q) - 0.5));
+        if torn < 0.04 { return o; }
         let hard = rnd(s);
-        o.p = r.p + r.n * 3.0;
-        o.v = vec3(front_speed(left) + gauss(s) * 2.5 + 5.0 * cl * hard, 2.0 + abs(gauss(s)) * 4.0 + cl * 17.0 * hard, gauss(s) * 3.0);
-        if foot { o.v = vec3(front_speed(left) + 2.0 + 13.0 * cl * hard, 1.0 + 9.0 * rnd(s) * cl, gauss(s) * 5.0); }
-        o.thick = cl;
+        let go = vec3(c.g * 40.0 + 8.0, c.b * 40.0 - 20.0, 0.0);
+        o.p = front_at(left, front_x(left), z, a, h + 0.2);
+        o.v = go + vec3(FRONT_OUT * (0.5 + 5.5 * hard * hard), 0.0) + vec3(gauss(s) * 1.6, 0.8 + abs(gauss(s)) * 2.2, gauss(s) * 2.2);
+        o.thick = torn;
         o.here = true;
         return o;
     }
@@ -128,8 +137,9 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
     // it comes in surges
     let surge = noise2(vec2(left * 0.55, l.more.y)).x + 0.6 * noise2(vec2(left * 1.9, l.more.y + 9.0)).x;
     v0 *= 1.0 + 0.14 * surge;
-    let hangs = kind > 0.84;
-    let loose = kind > 0.52 && !hangs;
+    // half of what comes off the front is only mist
+    let hangs = kind > select(0.84, 0.58, l.more.w > 3.5);
+    let loose = kind > select(0.52, 0.36, l.more.w > 3.5) && !hangs;
     var drag = 0.03 + 0.10 * rnd(&s);
     if loose { drag = 0.10 + 0.45 * rnd(&s) * rnd(&s); }
     if hangs { drag = 0.28 + 0.65 * rnd(&s); }
@@ -201,6 +211,10 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
         if hangs {
             wide = 1.2 + 0.9 * a;
             much = 0.10 * smoothstep(0.2, 2.0, a) * (1.0 - smoothstep(4.0, 6.0, a));
+            if l.more.w > 3.5 {
+                wide = (0.9 + 1.5 * a) * (0.7 + 0.9 * rnd(&d));
+                much = 0.17 * bulk * smoothstep(0.0, 0.7, a) * exp(-a * 0.45);
+            }
         } else {
             wide = (0.16 + 0.42 * rnd(&d) * rnd(&d)) * (1.0 + 0.30 * a);
             much = 0.85 * smoothstep(0.0, 0.6, a) * mix(0.06, 1.0, smoothstep(0.30, 0.72, bulk));
@@ -218,7 +232,7 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
         wide *= 0.62;
         much *= 0.8 * exp(-a * 0.28);
         if a > 0.7 + rnd(&d) { layer = 20.0 + floor(rnd(&d) * 5.99); }
-        v *= 0.5;
+        v *= 0.4;
     }
     if !hangs && !lake { much *= mix(1.0, 0.5, smoothstep(1.5, 5.5, a)); }
     if !hangs && !lake { much *= mix(1.0, smoothstep(-0.32, 0.30, rope), 0.35 + 0.6 * tear); }
@@ -239,7 +253,7 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
     let px = dist * air.frame.w;
     let half = max(wide, px);
     much *= min(1.0, wide / half);
-    let long = ln * 0.5 + half * select(select(2.4, 1.3, loose), 1.0, hangs);
+    let long = ln * 0.5 + half * select(select(select(2.4, 1.3, loose), 1.0, hangs), 1.0, l.more.w > 3.5);
     let c = p + side * corner.x * half + along * corner.y * long;
     o.clip = air.to_clip * vec4(c, 1.0);
     o.q = vec4(corner.x * select(-1.0, 1.0, rnd(&d) > 0.5), corner.y, much, layer);
@@ -263,7 +277,9 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
     var lump = select(0.62 + 0.75 * smoothstep(-0.55, 0.65, rope), 0.95, hangs);
     if lake { lump = 0.50 + 0.62 * smoothstep(0.35, 0.85, bulk + 0.25 * (rnd(&d) - 0.5)); }
     // water keeps back a little of the red
-    let blue = vec3(0.90, 0.99, 1.07);
+    var blue = vec3(0.90, 0.99, 1.07);
+    // and down in the valley it's thick with earth
+    if l.more.w > 3.5 { blue = vec3(0.98, 0.90, 0.79) * 0.92; }
     o.sun = env.sun_color.rgb * e * 2.1 * lump * blue;
     o.color = amb * 2.0 * (0.5 + 0.5 * exp(-od * 0.18)) * (1.0 - 0.3 * vis) * lump * blue;
     // and the air between

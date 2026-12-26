@@ -136,7 +136,7 @@ fn vertex(v: In) -> Out {
     let p = (m * vec4(at, 1.0)).xyz;
     let n = (m * vec4(own, 0.0)).xyz;
     o.head = vec4(normalize(vec2(m[0].x, -m[0].z) + vec2(1e-5, 0.0)), f32((tag >> 25u) & 1u), m[1].y);
-    var to = Taken(p, n, 0.0);
+    var to = Taken(p, n, 0.0, 0.0);
     if env.broke.x > 20.0 {
         to = carried(p, n, m[3].xyz + vec3(0.0, 0.7, 0.0), u32(told(o.car, 2).w + 0.5), 1.0);
     }

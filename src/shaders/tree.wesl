@@ -8,6 +8,10 @@ import bevy_pbr::render::mesh_functions;
 @group(3) @binding(2) var leaves_sampler: sampler;
 @group(3) @binding(4) var sky: texture_2d<f32>;
 @group(3) @binding(5) var sky_sampler: sampler;
+@group(3) @binding(11) var bark: texture_2d<f32>;
+@group(3) @binding(12) var bark_sampler: sampler;
+@group(3) @binding(13) var bark_shape: texture_2d<f32>;
+@group(3) @binding(14) var twigs: texture_2d<f32>;
 @group(3) @binding(8) var shadow: texture_depth_2d;
 @group(3) @binding(9) var shadow_sampler: sampler_comparison;
 @group(3) @binding(10) var<uniform> from_sun: FromSun;
@@ -18,8 +22,9 @@ struct In {
     @location(1) normal: vec4<f32>,
     // its colour, and how much sky it sees through the crown
     @location(2) color: vec4<f32>,
-    // where on the picture, whether it's a leaf, and dice
+    // where on the picture, whether it's trunk, twig or leaf, and dice
     @location(3) uv: vec4<f32>,
+    @location(5) finer: vec4<f32>,
 };
 struct Out {
     @builtin(position) clip: vec4<f32>,
@@ -43,7 +48,7 @@ fn vertex(v: In) -> Out {
     let high = max(v.position.y, 0.0) / 11.0;
     let gust = 0.6 + 0.4 * sin(t * 0.37 + foot.x * 0.021 + foot.z * 0.013);
     p += vec3(1.0, 0.0, 0.35) * high * high * gust * (0.16 * sin(t * 0.9 + foot.x * 0.3) + 0.05 * sin(t * 2.3 + foot.z));
-    p += v.uv.z * gust * 0.035 * vec3(sin(t * 3.1 + v.uv.w * 60.0), sin(t * 3.7 + v.uv.w * 90.0) * 0.7, cos(t * 2.7 + v.uv.w * 40.0));
+    p += step(0.9, v.uv.z) * gust * 0.022 * vec3(sin(t * 3.1 + v.uv.w * 60.0), sin(t * 3.7 + v.uv.w * 90.0) * 0.7, cos(t * 2.7 + v.uv.w * 40.0));
     var n = (m * vec4(v.normal.xyz, 0.0)).xyz;
     o.stood = vec4(p, 0.0);
     if env.broke.x > 20.0 {
@@ -58,7 +63,7 @@ fn vertex(v: In) -> Out {
     o.clip = view.clip_from_world * vec4(p, 1.0);
     o.n = n;
     o.color = v.color;
-    o.uv = v.uv;
+    o.uv = vec4((v.uv.xy * 65280.0 + v.finer.xy * 255.0) / 65535.0, v.uv.zw);
     let tag = mesh_functions::get_tag(v.instance);
     let l = vec3(f32(tag & 255u), f32((tag >> 8u) & 255u), f32((tag >> 16u) & 255u)) / 255.0;
     o.light = l * l * 32.0;
@@ -67,24 +72,40 @@ fn vertex(v: In) -> Out {
 
 @fragment
 fn fragment(i: Out) -> @location(0) vec4<f32> {
-    var c = i.color.rgb * i.color.rgb;
+    let tint = i.color.rgb * i.color.rgb;
+    var c: vec3<f32>;
     var n = normalize(i.n);
-    let leaf = i.uv.z > 0.5;
+    let leaf = i.uv.z > 0.9;
     let v = normalize(view.world_position.xyz - i.p);
     let px = max(length(dpdx(i.p)), length(dpdy(i.p)));
     let q = textureSample(leaves, leaves_sampler, i.uv.xy);
-    var tone = 1.0;
+    // bark lies on it as it was scanned; twigs are too thin to have a place
+    let b = textureSample(bark, bark_sampler, i.uv.xy).rgb;
+    let lump = textureSample(bark_shape, bark_sampler, i.uv.xy).xy * 2.0 - 1.0;
+    let t = textureSample(twigs, bark_sampler, vec2(i.stood.x * 0.7 + i.stood.z * 0.7, i.stood.y) * 1.3).rgb;
+    let e = dpdx(i.p);
+    let g = dpdy(i.p);
+    let ux = dpdx(i.uv.xy);
+    let uy = dpdy(i.uv.xy);
     if leaf {
         // smaller sizes thin out as they blur, so they're let in sooner
-        if q.a < mix(0.5, 0.22, smoothstep(0.004, 0.04, px)) { discard; }
-        tone = 0.45 + q.b * 1.0;
-        n = normalize(n + vec3(q.x - 0.5, 0.0, q.y - 0.5) * 1.1);
-        // some have turned
-        c = mix(c * (0.7 + 0.8 * fract(i.uv.w * 7.0)), vec3(0.16, 0.13, 0.03), 0.30 * fract(i.uv.w * 13.0));
+        if q.a < mix(0.5, 0.20, smoothstep(0.003, 0.03, px)) { discard; }
+        // each a little its own green, and a few have turned
+        c = q.rgb * q.rgb * tint * (0.70 + 0.65 * fract(i.uv.w * 7.0));
+        c = mix(c, vec3(0.17, 0.13, 0.03) * (0.4 + q.g), 0.55 * smoothstep(0.86, 1.0, fract(i.uv.w * 13.0)));
+        // a leaf isn't flat: it's folded down its middle and curls
+        n = normalize(n + (q.g - 0.40) * 0.5 * v);
+    } else if i.uv.z > 0.2 {
+        c = t * t * 0.85;
     } else {
-        c *= 0.6 + 0.9 * noise3(i.stood.xyz * vec3(14.0, 2.5, 14.0));
+        c = b * b * 0.80;
+        let det = ux.x * uy.y - ux.y * uy.x;
+        if abs(det) > 1e-14 {
+            let along = normalize((e * uy.y - g * ux.y) / det);
+            let down = normalize((g * ux.x - e * uy.x) / det);
+            n = normalize(n + (along * lump.x - down * lump.y) * 0.9 * smoothstep(0.02, 0.004, px));
+        }
     }
-    c *= tone;
     let sun = sunlit(i.stood.xyz, v * 1.2, px) * pilot_shadow(env, i.p);
     let nl = dot(n, env.sun.xyz);
     var o = c / PI * env.sun_color.rgb * sun * saturate(nl);
@@ -92,7 +113,7 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     o += c / PI * i.light * sky_seen;
     if leaf {
         // the sun through them, and a sheen off them
-        let thru = mix(c, vec3(0.20, 0.26, 0.03) * tone, 0.5);
+        let thru = c * vec3(1.9, 1.75, 0.55);
         o += thru / PI * env.sun_color.rgb * sun * saturate(-nl * 0.8 + 0.2) * 0.75 * (0.6 + 1.2 * pow(saturate(dot(-v, env.sun.xyz)), 4.0));
         o += ggx(n, v, env.sun.xyz, 0.45, vec3(0.04)) * env.sun_color.rgb * sun;
         o += env_brdf(0.5, max(dot(n, v), 0.0), vec3(0.04)) * i.light / PI * sky_seen;

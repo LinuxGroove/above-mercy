@@ -7,11 +7,13 @@
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
-use bevy::image::ImageAddressMode;
+use bevy::image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::mesh::{Indices, MeshVertexAttribute, MeshVertexBufferLayoutRef, PrimitiveTopology, VertexFormat};
 use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
+use bevy::render::RenderApp;
+use bevy::render::extract_resource::ExtractResource;
 use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError, TextureFormat};
 use bevy::shader::ShaderRef;
 
@@ -24,6 +26,8 @@ const TORRENT: Handle<Shader> = bevy::asset::uuid_handle!("6e0a1f0e-3a43-4c0a-9a
 
 /// Where the flood is and what it does to things, for every shader it touches.
 pub const FLOOD: &str = include_str!("shaders/flood.wesl");
+/// What it does to whatever isn't held down.
+pub const TAKEN: &str = include_str!("shaders/taken.wesl");
 
 const MIDDLE: MeshVertexAttribute = MeshVertexAttribute::new("Middle", 988_540_111, VertexFormat::Float32x4);
 const MORE: MeshVertexAttribute = MeshVertexAttribute::new("More", 988_540_112, VertexFormat::Float32x4);
@@ -184,6 +188,11 @@ pub struct TorrentMaterial {
     #[texture(6)]
     #[sampler(7)]
     foam: Handle<Image>,
+    #[texture(8, dimension = "3d", visibility(vertex, fragment))]
+    #[sampler(9, visibility(vertex, fragment))]
+    shape: Handle<Image>,
+    #[texture(10, dimension = "3d", visibility(vertex, fragment))]
+    churn: Handle<Image>,
 }
 
 fn only(d: &mut RenderPipelineDescriptor, layout: &MeshVertexBufferLayoutRef, with: &[MeshVertexAttribute]) -> Result<(), SpecializedMeshPipelineError> {
@@ -391,8 +400,38 @@ struct Sizes([Handle<Mesh>; 2]);
 /// How far down the valley the coarse ones do.
 const TOWNWARD: f32 = 620.0;
 
+/// The front of the flood as pictures of real water, from front_look.py: one
+/// for each moment, going round and round.
+#[derive(Resource, Clone, ExtractResource)]
+#[extract_app(RenderApp)]
+pub struct Front {
+    /// How far each spot stands off a slanted plane.
+    pub shape: Handle<Image>,
+    /// How torn it is, how fast it goes, and whether it's there.
+    pub churn: Handle<Image>,
+}
+const FRONT: [u32; 3] = [320, 160, 84];
+
+impl FromWorld for Front {
+    fn from_world(world: &mut World) -> Self {
+        let mut images = world.resource_mut::<Assets<Image>>();
+        let mut open = |name: &str, format| {
+            let raw = zstd::decode_all(&load::bytes(name)[..]).expect("the front of the flood");
+            let mut im = load::raw(raw, FRONT[0], FRONT[1], FRONT[2], format, 1);
+            im.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+                address_mode_u: ImageAddressMode::Repeat,
+                address_mode_v: ImageAddressMode::ClampToEdge,
+                address_mode_w: ImageAddressMode::Repeat,
+                ..ImageSamplerDescriptor::linear()
+            });
+            images.add(im)
+        };
+        Self { shape: open("bake/front_shape.z", TextureFormat::R16Float), churn: open("bake/front_foam.z", TextureFormat::Rgba8Unorm) }
+    }
+}
+
 pub fn plugin(app: &mut App) {
-    app.add_plugins((MaterialPlugin::<RubbleMaterial>::default(), MaterialPlugin::<TorrentMaterial>::default())).init_resource::<Breach>();
+    app.add_plugins((MaterialPlugin::<RubbleMaterial>::default(), MaterialPlugin::<TorrentMaterial>::default())).init_resource::<Breach>().init_resource::<Front>();
     {
         let mut shaders = app.world_mut().resource_mut::<Assets<Shader>>();
         let _ = shaders.insert(&RUBBLE, shader("rubble.wesl", include_str!("shaders/rubble.wesl")));
@@ -401,7 +440,7 @@ pub fn plugin(app: &mut App) {
     app.add_systems(Startup, build).add_systems(Update, (watch, sizes));
 }
 
-fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut rubble: ResMut<Assets<RubbleMaterial>>, mut torrent: ResMut<Assets<TorrentMaterial>>, mut images: ResMut<Assets<Image>>, maps: Res<Maps>, env: Res<Env>) {
+fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut rubble: ResMut<Assets<RubbleMaterial>>, mut torrent: ResMut<Assets<TorrentMaterial>>, mut images: ResMut<Assets<Image>>, maps: Res<Maps>, env: Res<Env>, front: Res<Front>) {
     let (sky, sun, light) = (maps.sky.clone(), maps.air_sun.clone(), maps.air_light.clone());
     let r = rubble.add(RubbleMaterial { env: *env, sky: sky.clone(), scan_color: maps.scan_color.clone(), scan_shape: maps.scan_shape.clone(), sun: sun.clone(), light: light.clone(), wall: maps.wall.clone(), wall_light: maps.wall_light.clone() });
     // froth, from tools/bake/foam.py
@@ -409,7 +448,7 @@ fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut rubble: R
     let (froth, n) = load::mips(load::bytes("bake/foam.rgba8"), FOAM, FOAM, false);
     let mut foam = load::raw(froth, FOAM as u32, FOAM as u32, 1, TextureFormat::Rgba8Unorm, n);
     foam.sampler = load::sampler(ImageAddressMode::Repeat, ImageAddressMode::Repeat, 8);
-    let t = torrent.add(TorrentMaterial { env: *env, sky, sun, light, foam: images.add(foam) });
+    let t = torrent.add(TorrentMaterial { env: *env, sky, sun, light, foam: images.add(foam), shape: front.shape.clone(), churn: front.churn.clone() });
     let still = || (NoFrustumCulling, NotShadowCaster, NotShadowReceiver, Waits, Visibility::Inherited);
     for m in [blocks(), section()] {
         commands.spawn((Mesh3d(meshes.add(m)), MeshMaterial3d(r.clone()), still()));
@@ -420,9 +459,11 @@ fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut rubble: R
         let sizes = sizes.map(|m| meshes.add(m));
         commands.spawn((Mesh3d(sizes[0].clone()), Sizes(sizes), MeshMaterial3d(t.clone()), still()));
     }
-    // the front: fine at its foot and over its crest, coarser back up the valley
-    let long = |f: f32| if f < 0.55 { f / 0.55 * 58.0 } else if f < 0.80 { 58.0 + (f - 0.55) / 0.25 * 66.0 } else { 124.0 * (640.0f32 / 124.0).powf((f - 0.80) / 0.20) };
-    let front = if crate::PHONE { sheet(420, 150, |x, y| [-300.0 + 600.0 * x, long(y), 2.0]) } else { sheet(1050, 300, |x, y| [-300.0 + 600.0 * x, long(y), 2.0]) };
+    // the front: as fine as it was worked out over its face, and drawn out
+    // further and further back up the valley
+    let long = |f: f32| if f < 0.70 { -8.0 + f / 0.70 * 64.0 } else { 56.0 + 14.0 * ((f - 0.70) / 0.30) + 420.0 * ((f - 0.70f32) / 0.30).powi(3) };
+    let (across, along) = if crate::PHONE { (420, 130) } else { (1240, 230) };
+    let front = sheet(across, along, |x, y| [-300.0 + 600.0 * x, long(y), 2.0]);
     commands.spawn((Mesh3d(meshes.add(front)), MeshMaterial3d(t.clone()), still()));
     commands.insert_resource(Parts { rubble: r, torrent: t });
 }

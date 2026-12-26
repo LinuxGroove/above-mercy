@@ -226,10 +226,10 @@ if __name__ == "__main__":
     TP, TF, TC, TUV = [], [], [], []
     at = nval + ntown
     for i, M in stand:
-        t = trees[i][0]
+        t = trees[i][1]
         f = t["f"]
         TP.append(t["p"] @ M[:3, :3].T + M[:3, 3])
-        TC.append(t["c"] * 0.8)
+        TC.append(t["c"] * np.where(t["l"][:, 2:3] > 0.9, [[0.085, 0.15, 0.055]], [[0.10, 0.085, 0.07]]))
         TUV.append(t["l"])
         TF.append(f + at)
         at += len(t["p"])
@@ -256,9 +256,9 @@ if __name__ == "__main__":
     # for the town's own light leaves are let through half the time, by leaving
     # out half the cards
     leaf = np.zeros(len(F2), bool)
-    leaf[ntri[0] + ntri[1] : ntri[0] + ntri[1] + ntri[2]] = TUV[TF[:, 0] - own, 2] > 0.5
+    leaf[ntri[0] + ntri[1] : ntri[0] + ntri[1] + ntri[2]] = TUV[TF[:, 0] - own, 2] > 0.9
     card = np.zeros(len(F2), bool)
-    card[leaf] = np.repeat(rng.random(leaf.sum() // 2 + 1) < 0.55, 1)[(F2[leaf][:, 0] - F2[leaf][:, 0].min()) // 4 % (leaf.sum() // 2 + 1)]
+    card[leaf] = np.repeat(rng.random(leaf.sum() // 2 + 1) < 0.40, 1)[(F2[leaf][:, 0] - F2[leaf][:, 0].min()) // 4 % (leaf.sum() // 2 + 1)]
     F3 = F2[~card]
     L.P, L.N, L.F = P, N, F3
     L.SC = rs.EmbreeScene()
@@ -344,7 +344,11 @@ if __name__ == "__main__":
             o["p"] = turn(q["p"])
             o["n"][:, :3] = np.round(turn(q["n"]) * 32767)
             o["c"] = u8(np.concatenate([np.sqrt(q["c"]), q["a"][:, None]], 1))
-            o["l"] = u8(q["l"])
+            # where on its picture in sixteen bits: the low halves go where
+            # what a thing's made of would
+            w = np.round(q["l"][:, :2] % 1.0001 * 65535).astype(np.uint16)
+            o["l"] = np.concatenate([(w >> 8).astype(np.uint8), u8(q["l"][:, 2:])], 1)
+            o["a"][:, :2] = w & 255
             parts.append((o, q["f"]))
     write("trees", parts)
     # how light it is where each stands, halfway up
@@ -498,7 +502,7 @@ if __name__ == "__main__":
                 break
             w = TUV[F2[g[hit]] - own]
             q = w[:, 0, :2] * (1 - r["u"][hit] - r["v"][hit])[:, None] + w[:, 1, :2] * r["u"][hit][:, None] + w[:, 2, :2] * r["v"][hit][:, None]
-            i = (q[:, 1] * 256).clip(0, 255).astype(int), (q[:, 0] * 1024).clip(0, 1023).astype(int)
+            i = (q[:, 1] * al_.shape[0]).clip(0, al_.shape[0] - 1).astype(int), (q[:, 0] * al_.shape[1]).clip(0, al_.shape[1] - 1).astype(int)
             miss = al_[i] < 110
             live = live[hit][miss]
             far[live] += 0.004

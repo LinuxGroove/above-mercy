@@ -55,6 +55,10 @@ pub struct CarMaterial {
     #[texture(14, dimension = "3d")]
     #[sampler(15)]
     street_air: Handle<Image>,
+    /// The water, for what it carries (taken.wesl).
+    #[texture(16, dimension = "3d")]
+    #[sampler(17)]
+    front: Handle<Image>,
 }
 
 /// Whether it's the panes, which show what's behind them.
@@ -143,7 +147,7 @@ struct Cars {
 
 pub fn plugin(app: &mut App) {
     app.add_plugins(MaterialPlugin::<CarMaterial>::default());
-    let parts = [("sunmap.wesl", include_str!("shaders/sunmap.wesl")), ("flood.wesl", crate::breach::FLOOD), ("street.wesl", crate::town::STREET), ("probes.wesl", crate::mayhem::PROBES)];
+    let parts = [("sunmap.wesl", include_str!("shaders/sunmap.wesl")), ("flood.wesl", crate::breach::FLOOD), ("taken.wesl", crate::breach::TAKEN), ("street.wesl", crate::town::STREET), ("probes.wesl", crate::mayhem::PROBES)];
     let mut shaders = app.world_mut().resource_mut::<Assets<Shader>>();
     let _ = shaders.insert(&CAR, shader_with("car.wesl", include_str!("shaders/car.wesl"), &parts));
     app.insert_resource(Seats(vec![])).add_systems(Startup, park.after(crate::town::build)).add_systems(PostUpdate, (tell, (step, thin_out).chain().before(TransformSystems::Propagate)));
@@ -250,6 +254,7 @@ fn park(
     env: Res<Env>,
     mayhem: Res<Mayhem>,
     mut seats: ResMut<Seats>,
+    front: Res<crate::breach::Front>,
 ) {
     // some have no panes you see through
     let models = load::meshes("cars");
@@ -268,6 +273,7 @@ fn park(
         panes: Vec4::ZERO,
         sides: street.sides.clone(),
         street_air: street.air.clone(),
+        front: front.shape.clone(),
     };
     let cars = Cars { glass: looks.add(CarMaterial { panes: Vec4::X, ..body.clone() }), body: looks.add(body), meshes };
     let lines = lines(&mayhem);

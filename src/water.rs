@@ -16,6 +16,7 @@ use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use std::borrow::Cow;
 
 use crate::air::{Air, AirMaps, EnvCopy, storage};
+use crate::breach::Front;
 use crate::cracks::{Wall, face};
 use crate::look::{Env, shader};
 
@@ -83,7 +84,7 @@ pub fn plugin(app: &mut App) {
         let _ = shaders.insert(&SPRAY, s);
     }
     app.init_resource::<Jets>()
-        .add_plugins((ExtractResourcePlugin::<Jets>::default(), ExtractResourcePlugin::<Own>::default()))
+        .add_plugins((ExtractResourcePlugin::<Jets>::default(), ExtractResourcePlugin::<Own>::default(), ExtractResourcePlugin::<Front>::default()))
         .add_systems(Startup, setup)
         .add_systems(PostUpdate, gather);
     let Some(render) = app.get_sub_app_mut(RenderApp) else { return };
@@ -227,6 +228,9 @@ fn init(mut commands: Commands, cache: Res<PipelineCache>, device: Res<RenderDev
                 texture_depth_2d(),
                 texture_2d_array(f),
                 sampler(SamplerBindingType::Filtering),
+                texture_3d(f),
+                texture_3d(f),
+                sampler(SamplerBindingType::Filtering),
             ),
         ),
     );
@@ -279,13 +283,14 @@ fn bind(
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
     images: Res<RenderAssets<GpuImage>>,
-    (maps, next, env, jets): (Option<Res<AirMaps>>, Option<Res<Own>>, Option<Res<EnvCopy>>, Option<Res<Jets>>),
+    (maps, next, env, jets, front): (Option<Res<AirMaps>>, Option<Res<Own>>, Option<Res<EnvCopy>>, Option<Res<Jets>>, Option<Res<Front>>),
     air: Res<ComponentUniforms<Air>>,
     views: Query<(Entity, &ViewDepthStencilTexture), With<Air>>,
 ) {
-    let (Some(maps), Some(next), Some(env), Some(jets), Some(air)) = (maps, next, env, jets, air.uniforms().binding()) else { return };
+    let (Some(maps), Some(next), Some(env), Some(jets), Some(front), Some(air)) = (maps, next, env, jets, front, air.uniforms().binding()) else { return };
     let get = |h: &Handle<Image>| images.get(h).map(|g| &g.texture_view);
     let (Some(fog), Some(mist), Some(sun), Some(light), Some(next_view), Some(drops)) = (get(&maps.fog), get(&maps.mist), get(&maps.sun), get(&maps.light), get(&next.next), images.get(&next.drops)) else { return };
+    let (Some(shape), Some(churn)) = (images.get(&front.shape), images.get(&front.churn)) else { return };
     let mut e = UniformBuffer::from(env.env);
     e.write_buffer(&device, &queue);
     let mut now = UniformBuffer::from(jets.now);
@@ -303,7 +308,7 @@ fn bind(
         let g = device.create_bind_group(
             "spray",
             &cache.get_bind_group_layout(&pipes.spray_layout),
-            &BindGroupEntries::sequential((&e, air.clone(), &leaks, &pipes.smp, sun, light, mist, fog, depth, &drops.texture_view, &drops.sampler)),
+            &BindGroupEntries::sequential((&e, air.clone(), &leaks, &pipes.smp, sun, light, mist, fog, depth, &drops.texture_view, &drops.sampler, &shape.texture_view, &churn.texture_view, &shape.sampler)),
         );
         commands.entity(entity).insert(SprayBind(g));
     }

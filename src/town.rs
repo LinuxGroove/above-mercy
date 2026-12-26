@@ -70,6 +70,10 @@ pub struct TownMaterial {
     cars: Handle<Image>,
     #[texture(13)]
     sides: Handle<Image>,
+    /// The water, for what it carries (taken.wesl).
+    #[texture(16, dimension = "3d")]
+    #[sampler(17)]
+    front: Handle<Image>,
 }
 
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
@@ -79,6 +83,14 @@ pub struct TreeMaterial {
     #[texture(1)]
     #[sampler(2)]
     leaves: Handle<Image>,
+    /// Its bark, from the tree that was scanned.
+    #[texture(11)]
+    #[sampler(12)]
+    bark: Handle<Image>,
+    #[texture(13)]
+    bark_shape: Handle<Image>,
+    #[texture(14)]
+    twigs: Handle<Image>,
     #[texture(4)]
     #[sampler(5)]
     sky: Handle<Image>,
@@ -87,6 +99,10 @@ pub struct TreeMaterial {
     shadow: Handle<Image>,
     #[uniform(10)]
     from_sun: FromSun,
+    /// The water, for what it carries (taken.wesl).
+    #[texture(16, dimension = "3d")]
+    #[sampler(17)]
+    front: Handle<Image>,
 }
 
 /// What the packed corners are to the shaders, and that both sides show.
@@ -161,15 +177,15 @@ struct Town {
 /// Trees come in this many sizes, whole first.
 const SIZES: usize = 3;
 /// How far off each smaller one takes over.
-const FAR: [f32; 2] = [70.0, 210.0];
+const FAR: [f32; 2] = [38.0, 150.0];
 
 pub fn plugin(app: &mut App) {
     app.add_plugins((MaterialPlugin::<TownMaterial>::default(), MaterialPlugin::<TreeMaterial>::default()));
     let sun = include_str!("shaders/sunmap.wesl");
     let mut shaders = app.world_mut().resource_mut::<Assets<Shader>>();
-    let _ = shaders.insert(&TOWN, look::shader_with("town.wesl", include_str!("shaders/town.wesl"), &[("sunmap.wesl", sun), ("flood.wesl", crate::breach::FLOOD), ("street.wesl", STREET)]));
+    let _ = shaders.insert(&TOWN, look::shader_with("town.wesl", include_str!("shaders/town.wesl"), &[("sunmap.wesl", sun), ("flood.wesl", crate::breach::FLOOD), ("taken.wesl", crate::breach::TAKEN), ("street.wesl", STREET)]));
     let _ = shaders.insert(&TOWN_DEPTH, look::shader_with("town_depth.wesl", include_str!("shaders/town_depth.wesl"), &[("flood.wesl", crate::breach::FLOOD)]));
-    let _ = shaders.insert(&TREE, look::shader_with("tree.wesl", include_str!("shaders/tree.wesl"), &[("sunmap.wesl", sun), ("flood.wesl", crate::breach::FLOOD)]));
+    let _ = shaders.insert(&TREE, look::shader_with("tree.wesl", include_str!("shaders/tree.wesl"), &[("sunmap.wesl", sun), ("flood.wesl", crate::breach::FLOOD), ("taken.wesl", crate::breach::TAKEN)]));
     app.add_systems(Startup, build).add_systems(PostUpdate, (tell, thin_out));
 }
 
@@ -289,6 +305,7 @@ pub fn build(
     maps: Res<Maps>,
     env: Res<Env>,
     mayhem: Res<crate::mayhem::Mayhem>,
+    front: Res<crate::breach::Front>,
 ) {
     let (shadow, from_sun) = shadow();
     let shadow = images.add(shadow);
@@ -307,8 +324,15 @@ pub fn build(
         pieces: images.add(pieces()),
         cars,
         sides,
+        front: front.shape.clone(),
     });
-    let leaf = leaves.add(TreeMaterial { env: *env, leaves: images.add(picture("bake/leaves.png", ImageAddressMode::ClampToEdge, 4)), sky: maps.sky.clone(), shadow, from_sun });
+    let mut tiled = |name: &str| {
+        let mut im = picture(&format!("bake/tree_{name}.jpg"), ImageAddressMode::Repeat, 4);
+        im.sampler = load::sampler(ImageAddressMode::Repeat, ImageAddressMode::Repeat, 4);
+        images.add(im)
+    };
+    let (bark, bark_shape, twigs) = (tiled("trunk"), tiled("trunk_shape"), tiled("twigs"));
+    let leaf = leaves.add(TreeMaterial { env: *env, leaves: images.add(picture("bake/leaves.png", ImageAddressMode::ClampToEdge, 4)), bark, bark_shape, twigs, sky: maps.sky.clone(), shadow, from_sun, front: front.shape.clone() });
     let still = || (NotShadowCaster, NotShadowReceiver);
     for mesh in load::meshes("town") {
         commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(stone.clone()), Transform::IDENTITY, still()));

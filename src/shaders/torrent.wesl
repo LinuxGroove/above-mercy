@@ -10,6 +10,11 @@ import bevy_pbr::render::mesh_view_bindings::view;
 @group(3) @binding(5) var smp: sampler;
 @group(3) @binding(6) var foam: texture_2d<f32>;
 @group(3) @binding(7) var foam_sampler: sampler;
+// the front as it was worked out by tools/bake/front_sim.py: how far each spot
+// stands off a slanted plane, and how torn, how fast and whether it's there
+@group(3) @binding(8) var shape: texture_3d<f32>;
+@group(3) @binding(9) var shape_sampler: sampler;
+@group(3) @binding(10) var churn: texture_3d<f32>;
 
 struct In {
     // the fall: round the wall, and seconds since it went over. The floor:
@@ -26,6 +31,8 @@ struct Out {
     // how deep in the billows it is, and whether it's there at all
     @location(3) h: vec2<f32>,
     @location(4) @interpolate(flat) floor_: f32,
+    // the front: how much sky and sun its own water lets by
+    @location(5) over: vec2<f32>,
 };
 fn fbm3(p: vec3<f32>, n: i32) -> f32 {
     var s = 0.0;
@@ -97,36 +104,76 @@ fn running(x: f32, z: f32) -> Bit {
     o.here = full * 20.0 - 0.1;
     return o;
 }
-// the front of it going down the valley, a wall of lumps rolling over
-fn rolling(z: f32, s: f32) -> Bit {
+// ---- the front of it going down the valley
+// what a spot on it is like: how far off the slanted plane, and how torn it is,
+// how fast it goes down the valley and up, and whether there's water at all
+fn sheet(z: f32, a: f32) -> vec3<f32> {
+    return vec3((z + 96.0) / FRONT_WIDE + 0.5, (a - FRONT_FROM) / FRONT_TALL, env.broke.x / FRONT_LONG);
+}
+fn off_plane(z: f32, a: f32) -> f32 {
+    return textureSampleLevel(shape, shape_sampler, sheet(z, a), 0.0).r;
+}
+// how much of it is the water that only runs, behind the front
+fn runs(a: f32) -> f32 {
+    return smoothstep(FRONT_FROM + FRONT_TALL - 16.0, FRONT_FROM + FRONT_TALL - 3.0, a);
+}
+fn rolling(z: f32, a: f32) -> Bit {
     var o: Bit;
     let t = env.broke.x;
-    let c = ridden(t, z, s);
     let mid = front_x(t);
-    let grown = smoothstep(6.5, 13.0, t);
-    // further back it only runs, brown and streaked
-    let run = smoothstep(55.0, 150.0, s);
-    let amp = saturate(s / 6.0) * (1.0 - 0.72 * run);
-    // lumps are left behind slowly and climb the face as they go
-    let g = vec3(c.p.x - mid * 0.80, c.p.y - t * 3.2, z);
-    // rolled over on itself: round lumps with sharp creases between them, big
-    // ones carrying smaller ones, all of it bent by slower eddies
-    let e = g / 26.0 + vec3(0.0, 0.0, t * 0.07);
-    let bend = vec3(noise3(e), noise3(e + 31.0), noise3(e + 67.0)) - 0.5;
-    let h = g + bend * vec3(14.0, 14.0, 14.0);
-    let q1 = lump(h / vec3(19.0, 15.0, 19.0) + vec3(0.0, 0.0, t * 0.05));
-    let q2 = lump(h / vec3(7.4, 6.0, 7.4) + vec3(3.0, 0.0, t * 0.12));
-    let q3 = lump(h / vec3(3.1, 2.6, 3.1) + vec3(0.0, 5.0, t * 0.26));
-    let q4 = lump(h / vec3(1.5, 1.3, 1.5) + vec3(7.0, 0.0, t * 0.5));
-    let d = (q1 * 6.6 + q2 * 3.0 * (0.35 + q1) + q3 * 1.25 * (0.3 + q2) + q4 * 0.5 * q3 - 4.6) * amp;
-    o.p = c.p + c.n * d;
-    o.p.y -= (1.0 - grown) * 30.0;
-    let hollow = saturate(1.0 - q1 * 1.7) * 0.45 + saturate(1.0 - q2 * 1.6) * 0.40 + saturate(1.0 - q3 * 1.5) * 0.25;
-    o.foam = clamp(0.36 + s / 60.0 * 0.12 - hollow * 0.75 + mix(0.75, 1.1, run) * fbm3(vec3(z / 11.0, (s - t * 5.0) * 0.30 / 11.0, 4.0), 4) - 0.66 * run, -0.6, 1.2);
-    o.high = 1.0 - hollow;
+    let run = runs(a);
+    var h = 0.0;
+    var c = vec4(0.12, 0.45, 0.5, 1.0);
+    if run < 1.0 {
+        h = off_plane(z, a);
+        c = textureSampleLevel(churn, shape_sampler, sheet(z, a), 0.0);
+    }
+    if run > 0.0 {
+        // flat, but for the waves it's left with
+        let level = mix(19.8, 24.0, smoothstep(100.0, 400.0, a));
+        let x = -a * FRONT_UP.x * 1.6;
+        let g = vec3((x + t * 6.0) / 24.0, z / 17.0, t * 0.16);
+        let w = (noise3(g) + 0.5 * noise3(g * 2.3 + 7.0) + 0.28 * noise3(g * 5.1 + 3.0) + 0.14 * noise3(g * 11.0) - 0.96) * 2.6;
+        h = mix(h, (level + w - a * FRONT_UP.y) / FRONT_OUT.y, run);
+        c = mix(c, vec4(0.10 + 0.20 * saturate(w), 0.45, 0.5, 1.0), run);
+    }
+    // what's smaller than its cells: little lumps that ride along
+    let r = front_at(t, mid, z, a, h);
+    let g = vec3(r.x - mid * 0.93, r.y - t * 1.5, z);
+    let n1 = noise3(g / vec3(2.6, 2.1, 2.6) + vec3(0.0, 0.0, t * 0.5));
+    let n2 = noise3(g / vec3(1.15, 1.0, 1.15) + vec3(7.0, 0.0, t * 0.9));
+    let fine = (n1 - 0.5) * 1.1 + (n2 - 0.5) * 0.55 * (0.4 + n1);
+    h += fine * (0.25 + 0.75 * saturate(c.r * 1.3)) * (1.0 - 0.6 * run);
+    o.p = front_at(t, mid, z, a, h);
+    o.p.y -= (1.0 - smoothstep(6.5, 13.0, t)) * 26.0;
+    o.foam = c.r + fine * 0.10;
+    o.high = 1.0;
     // where the lake is still landing it's its own water
-    o.here = select(-1.0, min(c.p.x - 130.0, 20.0), t > 6.5);
+    o.here = select(-1.0, min(o.p.x - 130.0, c.a * 9.0 - 1.5), t > 6.5);
     return o;
+}
+// how much of the sky the hollows see, and whether the sun gets to them past
+// the water itself
+fn over(z: f32, a: f32) -> vec2<f32> {
+    let run = runs(a);
+    if run >= 1.0 { return vec2(1.0); }
+    let h = off_plane(z, a);
+    var round_ = 0.0;
+    for (var i = 0; i < 6; i++) {
+        let d = f32(i) * 1.0472;
+        let far = select(2.0, 4.5, (i & 1) == 1);
+        round_ += clamp((off_plane(z + cos(d) * far, a + sin(d) * far) - h) / far, -0.6, 1.4);
+    }
+    let sky_ = 1.0 - 0.62 * smoothstep(-0.05, 0.9, round_ / 6.0);
+    let to = vec3(env.sun.z, dot(env.sun.xy, FRONT_UP), dot(env.sun.xy, FRONT_OUT));
+    var lit = 1.0;
+    var s = 1.1;
+    for (var i = 0; i < 7; i++) {
+        let g = off_plane(z + to.x * s, a + to.y * s) - (h + to.z * s);
+        lit = min(lit, 1.0 - smoothstep(-0.10 * s, 0.35 + 0.10 * s, g));
+        s *= 1.55;
+    }
+    return mix(vec2(sky_, lit), vec2(1.0), run);
 }
 // well outside the picture, with room for how far the lumps and the next
 // corner along can be from here
@@ -140,7 +187,7 @@ fn unseen(p: vec3<f32>, room: f32) -> bool {
 }
 fn front_unseen(at: vec2<f32>) -> bool {
     let t = env.broke.x;
-    return t <= 6.5 || unseen(ridden(t, at.x, at.y).p, 18.0 + 0.05 * at.y + 30.0 * (1.0 - smoothstep(6.5, 13.0, t)));
+    return t <= 6.5 || unseen(front_at(t, front_x(t), at.x, at.y, front_side(at.y)), 17.0 + 0.05 * at.y + 26.0 * (1.0 - smoothstep(6.5, 13.0, t)));
 }
 struct Depth {
     @builtin(position) @invariant clip: vec4<f32>,
@@ -188,9 +235,10 @@ fn vertex(v: In) -> Out {
         if v.position.y < 0.0 { o.q.z = -0.4; }
     } else if v.position.z > 1.5 {
         a = rolling(v.position.x, v.position.y);
-        b = rolling(v.position.x + 0.45, v.position.y);
-        c = rolling(v.position.x, v.position.y + 0.45);
+        b = rolling(v.position.x + 0.4, v.position.y);
+        c = rolling(v.position.x, v.position.y + 0.4);
         o.n = normalize(cross(b.p - a.p, c.p - a.p));
+        o.over = over(v.position.x, v.position.y);
         o.q = vec3(v.position.x, v.position.y, a.foam);
     } else {
         a = running(v.position.x, v.position.y);
@@ -211,6 +259,79 @@ fn froth(q: vec2<f32>, size: f32) -> vec4<f32> {
     let f = textureSample(foam, foam_sampler, q / size);
     return vec4(f.r, (f.gb * 2.0 - 1.0), f.a);
 }
+// froth that goes where the water under it goes: two of it, each carried along
+// for a while and then begun again while the other is at its clearest
+struct Froth {
+    much: f32,
+    lean: vec2<f32>,
+    high: f32,
+};
+fn carried_froth(q: vec2<f32>, go: vec2<f32>, size: f32, long: f32, seed: f32) -> Froth {
+    var o = Froth(0.0, vec2(0.0), 0.0);
+    for (var k = 0; k < 2; k++) {
+        let f = env.broke.x / long + f32(k) * 0.5 + seed;
+        let u = fract(f);
+        let at = q - go * (u - 0.5) * long + vec2(floor(f) * 3.7, floor(f) * 5.3 + f32(k) * 9.1);
+        let w = 1.0 - abs(u * 2.0 - 1.0);
+        let r = froth(at, size);
+        o.much += r.x * w;
+        o.lean += r.yz * w;
+        o.high += r.w * w;
+    }
+    return o;
+}
+fn front_look(i: Out, eye: vec3<f32>) -> vec4<f32> {
+    let p = i.p;
+    let z = i.q.x;
+    let a = i.q.y;
+    let run = runs(a);
+    let edge = noise2(vec2(z, a) * 0.35).x + 0.5 * noise2(vec2(z, a) * 1.1).x + 0.35 * noise2(vec2(z, a) * 3.3).x;
+    if i.h.y < edge * 2.0 + 2.5 { discard; }
+    let c = mix(textureSampleLevel(churn, shape_sampler, sheet(z, a), 0.0), vec4(0.0, 0.40, 0.5, 1.0), run);
+    // how fast it goes along the sheet, seen from the front's own place
+    let go = vec2(c.g * 40.0 + 8.0 - front_speed(env.broke.x), c.b * 40.0 - 20.0);
+    let v = vec2(0.0, clamp(dot(go, FRONT_UP), -16.0, 16.0));
+    let q = vec2(z, a * 1.15);
+    let bend = noise2(q * 0.10).yz * 1.6;
+    let f1 = carried_froth(q + bend, v, 17.0, 1.7, 0.0);
+    let f2 = carried_froth(vec2(q.y, -q.x) + bend * 0.7, vec2(v.y, -v.x), 5.3, 0.9, 0.37);
+    let f3 = froth(q * 1.0 + f2.lean * 0.3 - v * fract(env.broke.x) * 0.0, 1.9);
+    var ng = normalize(i.n);
+    if dot(ng, eye - p) < 0.0 { ng = -ng; }
+    let more = f1.much * 0.5 + f2.much * 0.34 + f3.x * 0.16;
+    let high = f1.high * 0.4 + f2.high * 0.38 + f3.w * 0.22;
+    // torn white where it's been knocked about, and streaks of old foam drawn
+    // out on what's smooth
+    let face = 1.0 - smoothstep(3.0, 30.0, a);
+    let k = i.q.z * 1.1 - 0.30 + 0.42 * face + (more - 0.42) * 1.7;
+    let white = smoothstep(-0.15, 0.95, k);
+    let up = select(vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), abs(ng.y) > 0.75);
+    let tu = normalize(cross(up, ng));
+    let tv = cross(ng, tu);
+    let lean = f1.lean * 0.7 + vec2(-f2.lean.y, f2.lean.x) * 0.75 + f3.yz * 0.55;
+    var s: Surface;
+    s.p = p;
+    s.ng = ng;
+    s.n = normalize(ng - (tu * lean.x + tv * lean.y) * mix(0.26, 0.62, white));
+    // thick with the valley's own earth: what's whipped up is paler, never white
+    s.albedo = mix(vec3(0.092, 0.075, 0.056), vec3(0.62, 0.575, 0.51), white);
+    s.albedo *= mix(0.75, 1.15, saturate(noise2(q * 0.06 + 3.0).x + 0.5));
+    s.rough = mix(0.22, 0.80, white);
+    s.metal = 0.0;
+    let at = outside(env, p);
+    let g = (at - env.grid.xyz) / env.grid.w / env.cells.xyz;
+    s.sun = textureSampleLevel(sun_map, smp, g, 0.0).r * i.over.y;
+    let trough = i.over.x * mix(0.55, 1.0, smoothstep(0.30, 0.66, high));
+    s.ambient = textureSampleLevel(light_map, smp, g, 0.0).rgb * PI * (0.70 + 0.45 * s.n.y);
+    s.ao = trough;
+    s.bent = normalize(ng + vec3(0.0, 0.6, 0.0));
+    s.hollow = mix(0.6, 1.0, trough);
+    var o = shade(env, sky, sky_sampler, s, eye);
+    // the sun comes through thin crests and the foam on them
+    let through = pow(saturate(dot(normalize(p - eye), env.sun.xyz)), 3.0) * 0.5 + 0.12;
+    o += s.albedo / PI * env.sun_color.rgb * s.sun * through * mix(0.35, 1.0, white) * trough;
+    return vec4(o, 0.85);
+}
 @fragment
 fn fragment(i: Out) -> @location(0) vec4<f32> {
     let p = i.p;
@@ -218,16 +339,16 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     let t = env.sun.w;
     let floor_ = i.floor_ > 0.5 && i.floor_ < 1.5;
     let front = i.floor_ > 1.5;
+    if front { return front_look(i, eye); }
     // its own coordinates in metres: across, and along the way it goes
     var q = vec2(i.q.x, -i.q.y * 14.0);
     if floor_ { q = vec2(i.q.y, i.q.x - t * 20.0); }
-    if front { q = vec2(i.q.x, i.q.y - t * 5.0); }
     let edge = noise2(q * 0.35).x + 0.5 * noise2(q * 1.1).x;
     if i.h.y < edge * 3.0 + 0.4 { discard; }
     let px = max(length(dpdx(p)), length(dpdy(p)));
     // drawn out along the fall, and always folding into itself: big curls,
     // with smaller ones sliding over them
-    let l = q * vec2(1.0, select(0.55, 0.85, front || floor_));
+    let l = q * vec2(1.0, select(0.55, 0.85, floor_));
     let bend = noise2(l * 0.11 + t * 0.15).yz * 1.4;
     let f1 = froth(l + bend, 23.0);
     let f2 = froth(vec2(l.y, -l.x) + bend * 0.6 + vec2(t * 0.9, t * -0.6), 7.3);
@@ -237,10 +358,10 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     let r = vec3(more, f1.yz * 0.7 + vec2(-f2.z, f2.y) * 0.75 + f3.yz * 0.6);
     var ng = normalize(i.n);
     if dot(ng, eye - p) < 0.0 && !floor_ { ng = -ng; }
-    let up = select(vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), floor_ || (front && abs(ng.y) > 0.75));
+    let up = select(vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), floor_);
     let tu = normalize(cross(up, ng));
     let tv = cross(ng, tu);
-    let k = i.q.z + (r.x - 0.42) * select(1.5, 2.3, front);
+    let k = i.q.z + (r.x - 0.42) * 1.5;
     let white = smoothstep(0.02, 0.62, k);
     var s: Surface;
     s.p = p;
@@ -248,11 +369,6 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     s.n = normalize(ng - (tu * r.y + tv * r.z) * mix(0.12, 0.62, white));
     s.albedo = mix(vec3(0.030, 0.056, 0.046), vec3(0.78, 0.775, 0.75), white);
     s.rough = mix(0.10, 0.70, white);
-    if front {
-        // brown with the valley's own earth
-        s.albedo = mix(vec3(0.085, 0.068, 0.050), vec3(0.60, 0.575, 0.53), white);
-        s.rough = mix(0.32, 0.75, white);
-    }
     s.metal = 0.0;
     let at = outside(env, p);
     let g = (at - env.grid.xyz) / env.grid.w / env.cells.xyz;

@@ -63,7 +63,7 @@ for row in range(ROWS):
     for k in range(SHOPS):
         if row < 2:
             wide = dice.uniform(8, 15)
-            rows[row, k] = (at, at + wide, dice.choice([8.5, 10, 12, 13.5, 15]), 11 + dice.uniform(-0.5, 1.2))
+            rows[row, k] = (at, at + wide, dice.choice([7, 8, 9, 10.5, 12]), 11 + dice.uniform(-0.5, 1.2))
             backs[row, k] = 28 + dice.uniform(0, 4)
             at += wide + (dice.uniform(4, 9) if dice.random() < 0.28 else 0)
         else:
@@ -99,7 +99,7 @@ def solid(i, j, k, t):
                 if a[0] <= X < a[1] and a[3] < far < behind[side + row * 2, n]:
                     # it goes from the face the water meets, and from the top
                     gone = ti.max(t - gives[side + row * 2, n], 0.0)
-                    if Y < a[2] - gone * 12.0 and X > a[0] + gone * 21.0 - 1.5:
+                    if Y < a[2] - gone * 14.0 and X > a[0] + gone * 25.0 - 1.5:
                         yes = 1
     if Y < 1.7 and far < 10.5 and yes == 0:
         # cars, in rows and left all over the road
