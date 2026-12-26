@@ -178,14 +178,14 @@ struct Limiter {
 
 const CEILING: f32 = 0.89;
 /// Over this the level is leaned on gently, as a film's mix is.
-const KNEE: f32 = 0.30;
+const KNEE: f32 = 0.34;
 
 impl Limiter {
     fn step(&mut self, x: [f32; 2], slow: &mut f32) -> [f32; 2] {
         // a slow hand on the level first
         let loud = x[0].abs().max(x[1].abs());
         *slow += (loud - *slow) * if loud > *slow { 0.0006 } else { 0.000_03 };
-        let ease = if *slow > KNEE { (KNEE / *slow).powf(0.55) } else { 1.0 };
+        let ease = if *slow > KNEE { (KNEE / *slow).powf(0.4) } else { 1.0 };
         let x = [x[0] * ease, x[1] * ease];
         let n = self.late.len();
         let peak = x[0].abs().max(x[1].abs());

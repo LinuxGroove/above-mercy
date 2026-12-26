@@ -40,7 +40,7 @@ clips! {
     burst slab1 slab2 slab3 slab4
     // Mercy
     morning bell siren panic1 panic2 cry1 cry2 cry3 cry4 cry5 cry6 cry7 cry8 feet
-    engine1 engine2 engine3 skid1 skid2 horn1 horn2 horn3 crash1 crash2 crash3 crash4 glass1 glass2 glass3
+    engine1 engine2 engine3 skid1 skid2 skid3 horn1 horn2 horn3 blare crash1 crash2 crash3 crash4 glass1 glass2 glass3
     split1 split2 split3 split4 fall1 fall2 after
     // the menu
     move_ choose
@@ -133,9 +133,11 @@ pub struct Sound {
     cries: f32,
     horns: f32,
     splits: f32,
-    /// How fast each car was going, and when each last honked.
-    speeds: Vec<f32>,
+    /// How long before each car may be heard on its brakes again.
     skids: Vec<f32>,
+    last: [Option<S>; 4],
+    /// Writes down everything that sounds (`--told` with `--listen`).
+    told: bool,
 }
 
 impl Sound {
@@ -156,8 +158,9 @@ impl Sound {
             cries: 0.0,
             horns: 0.0,
             splits: 0.0,
-            speeds: vec![],
             skids: vec![],
+            last: [None; 4],
+            told: std::env::args().any(|a| a == "--told"),
         }
     }
 
@@ -168,8 +171,15 @@ impl Sound {
         }
     }
 
+    /// One of several like it, and never the one that was picked last.
     fn pick<const N: usize>(&mut self, of: [S; N]) -> S {
-        of[(self.dice.f() * N as f32) as usize % N]
+        let mut k = (self.dice.f() * N as f32) as usize % N;
+        if self.last.contains(&Some(of[k])) {
+            k = (k + 1) % N;
+        }
+        self.last.rotate_left(1);
+        self.last[3] = Some(of[k]);
+        of[k]
     }
 
     /// The jetpack and what it does to the air.
@@ -205,8 +215,8 @@ impl Sound {
             self.puffs[k] = on;
         }
         let fast = pilot.vel.length();
-        says.on(6, S::wind, here(0.012 + 0.16 * (fast / 30.0).powi(2).min(1.4), -0.35, 700.0 + 260.0 * fast), 0.8 + fast * 0.012);
-        says.on(7, S::wind, here(0.012 + 0.16 * (fast / 30.0).powi(2).min(1.4), 0.35, 700.0 + 260.0 * fast), 0.86 + fast * 0.012);
+        says.on(6, S::wind, here(0.012 + 0.11 * (fast / 30.0).powi(2).min(1.4), -0.35, 700.0 + 260.0 * fast), 0.8 + fast * 0.012);
+        says.on(7, S::wind, here(0.012 + 0.11 * (fast / 30.0).powi(2).min(1.4), 0.35, 700.0 + 260.0 * fast), 0.86 + fast * 0.012);
     }
 
     fn lance(&mut self, says: &mut Says, ears: &Ears, pilot: &Pilot) {
@@ -272,7 +282,7 @@ impl Sound {
             self.groan = (17.0 - 13.5 * hurt) * self.dice.range(0.6, 1.4);
             let at = Vec2::new(self.dice.range(-80.0, 80.0), self.dice.range(70.0, 180.0));
             let (s, r) = (self.pick([S::groan1, S::groan2, S::groan3]), self.dice.range(0.8, 1.1));
-            says.once(s, ears.hear(face(at).0, 70.0, 0.35 + 0.6 * hurt), r);
+            says.once(s, ears.hear(face(at).0, 70.0, 0.25 + 0.45 * hurt), r);
             if hurt > 0.5 {
                 let s = self.pick([S::rubble1, S::rubble2, S::rubble3]);
                 let mut h = ears.hear(face(at).0, 30.0, 0.5 * hurt);
@@ -315,7 +325,7 @@ impl Sound {
         let middle = Vec3::new(30.0, 120.0, -8.0 * breach.side);
         let far = ears.at.distance(middle) / SOUND;
         if self.since.is_none() && t < 0.5 {
-            let mut h = ears.hear(middle, 190.0, 1.0);
+            let mut h = ears.hear(middle, 230.0, 1.6);
             h.0.dull = h.0.dull.max(7000.0);
             says.once(S::burst, h, 1.0);
         }
@@ -336,10 +346,10 @@ impl Sound {
         let heard = t - far;
         let gap = smooth(0.4, 5.0, heard) * (1.0 - 0.75 * smooth(60.0, 120.0, t));
         for (k, z) in [-26.0, 26.0].into_iter().enumerate() {
-            let (h, _) = ears.hear(Vec3::new(70.0, 70.0, z), 150.0, 0.62 * gap);
+            let (h, _) = ears.hear(Vec3::new(70.0, 70.0, z), 170.0, 0.85 * gap);
             says.on(30 + k as u64, S::torrent, h, 0.86 + 0.05 * k as f32);
         }
-        let (h, _) = ears.hear(Vec3::new(70.0, 60.0, 0.0), 260.0, 0.60 * gap);
+        let (h, _) = ears.hear(Vec3::new(70.0, 60.0, 0.0), 260.0, 0.80 * gap);
         says.on(32, S::sub, h, 1.0);
     }
 
@@ -352,11 +362,11 @@ impl Sound {
         let near = if ahead > 0.0 { ahead } else { (-ahead * 0.12).min(30.0) };
         let deep = 1.0 / (1.0 + near / 48.0);
         for (k, z) in [-48.0, 48.0].into_iter().enumerate() {
-            let (mut h, _) = ears.hear(Vec3::new(x.min(ears.at.x - 4.0), 6.0, ears.at.z + z), 1e5, 0.72 * deep);
+            let (mut h, _) = ears.hear(Vec3::new(x.min(ears.at.x - 4.0), 6.0, ears.at.z + z), 1e5, 1.05 * deep);
             h.dull = 900.0 + 9000.0 * deep * deep;
             says.on(40 + k as u64, S::torrent, h, 0.92 + 0.07 * k as f32);
         }
-        says.on(42, S::sub, here(0.75 / (1.0 + near / 130.0), 0.0, 400.0), 1.05);
+        says.on(42, S::sub, here(0.95 / (1.0 + near / 110.0), 0.0, 400.0), 1.05);
         // and takes Main Street apart as it goes
         self.splits -= dt;
         if (930.0..1360.0).contains(&x) && self.splits <= 0.0 {
@@ -369,7 +379,7 @@ impl Sound {
     }
 
     /// Whoever is left in the street: on foot and at the wheel.
-    fn mercy(&mut self, says: &mut Says, ears: &Ears, mayhem: &Mayhem, t: f32, dt: f32) {
+    fn mercy(&mut self, says: &mut Says, ears: &Ears, mayhem: &Mayhem, t: f32, dt: f32, started: bool) {
         let here_now: Vec<Vec3> = (0..mayhem.people.len()).filter(|&k| mayhem.people[k].gone > t + 0.2).map(|k| mayhem.person(k, t).translation).collect();
         // the crowd, either side of us
         for (k, half) in [-1.0f32, 1.0].into_iter().enumerate() {
@@ -396,13 +406,16 @@ impl Sound {
             if !near.is_empty() {
                 let at = near[(self.dice.f() * near.len() as f32) as usize % near.len()];
                 let s = self.pick([S::cry1, S::cry2, S::cry3, S::cry4, S::cry5, S::cry6, S::cry7, S::cry8]);
-                let (r, loud) = (self.dice.range(0.92, 1.08), self.dice.range(0.35, 0.8));
+                let (r, loud) = (self.dice.range(0.92, 1.08), self.dice.range(0.55, 1.1));
                 says.once(s, ears.hear(at + Vec3::Y * 1.6, 9.0, loud), r);
             }
         }
         // the cars
         let n = mayhem.cars.len();
-        (self.speeds.resize(n, 0.0), self.skids.resize(n, 0.0));
+        if started || self.skids.len() != n {
+            // whatever is on its brakes already began at a time of its own
+            self.skids = (0..n).map(|_| self.dice.range(0.0, 1.6)).collect();
+        }
         self.horns -= dt;
         let mut heard = vec![];
         for (k, c) in mayhem.cars.iter().enumerate() {
@@ -418,7 +431,7 @@ impl Sound {
                 let s = if deep > 0.12 { self.pick([S::crash1, S::crash2, S::crash3]) } else { S::crash4 };
                 let r = self.dice.range(0.85, 1.1);
                 says.once(s, ears.hear(at, 13.0, 0.45 + 1.2 * deep), r);
-                if deep > 0.08 {
+                if deep > 0.12 {
                     let s = self.pick([S::glass1, S::glass2, S::glass3]);
                     let mut h = ears.hear(at, 9.0, 0.6);
                     h.1 += 0.05;
@@ -436,8 +449,8 @@ impl Sound {
             let slip = b.brake * smooth(4.0, 9.0, speed) + (b.at.rotation * Vec3::X).dot(vel).abs().min(9.0) / 9.0 * smooth(3.0, 7.0, speed);
             self.skids[k] -= dt;
             if slip > 0.55 && self.skids[k] <= 0.0 && !drowned {
-                self.skids[k] = 1.7;
-                let (s, r) = (self.pick([S::skid1, S::skid2]), self.dice.range(0.9, 1.12));
+                self.skids[k] = self.dice.range(1.5, 3.2);
+                let (s, r) = (self.pick([S::skid1, S::skid2, S::skid3]), self.dice.range(0.86, 1.12));
                 says.once(s, ears.hear(at, 10.0, 0.42), r);
             }
             if self.horns <= 0.0 && c.parked.is_none() && t > c.since && !drowned && self.dice.f() < 0.12 {
@@ -448,9 +461,8 @@ impl Sound {
             // one of them never lets go of it
             if c.parked.is_none() && k % 7 == 3 && wrecked && !drowned {
                 let (h, _) = ears.hear(at, 11.0, 0.22);
-                says.on(90 + k as u64, S::horn2, h, 0.93);
+                says.on(90 + k as u64, S::blare, h, 0.96 + 0.02 * (k % 4) as f32);
             }
-            self.speeds[k] = speed;
         }
         heard.sort_by(|a, b| b.0.total_cmp(&a.0));
         for (_, key, clip, h, rate) in heard.into_iter().take(7) {
@@ -468,7 +480,7 @@ impl Sound {
         // the siren goes from when the wall starts to go until the water has it
         let drowned = breach.since.is_some_and(|t| front(t) > SIREN.x - 10.0);
         if !matches!(scene, Scene::Morning | Scene::Opening) && !drowned {
-            let (h, _) = ears.hear(SIREN, 55.0, 0.30);
+            let (h, _) = ears.hear(SIREN, 55.0, 0.19);
             says.on(60, S::siren, h, 1.0);
         }
         match scene {
@@ -503,7 +515,7 @@ impl Sound {
             Scene::Street | Scene::Run | Scene::Shops => {
                 self.flood(says, &ears, breach, dt);
                 if let Some(t) = breach.since.filter(|_| anyone) {
-                    self.mercy(says, &ears, mayhem, t, dt);
+                    self.mercy(says, &ears, mayhem, t, dt, started);
                 }
             }
             Scene::End => {
@@ -522,10 +534,12 @@ impl Sound {
                 }
             }
         }
-        // a cut takes a breath, but never goes silent
-        let k = 1.0 - 0.45 * dark;
-        for l in &mut says.loops {
-            (l.heard.left, l.heard.right) = (l.heard.left * k, l.heard.right * k);
+        // a cut takes a breath, but never goes silent; and a flight keeps well
+        // under what the end of it will be
+        let far = if scene == Scene::Flying && breach.since.is_none() { 0.8 } else { 1.0 };
+        let k = (1.0 - 0.45 * dark) * far;
+        for h in says.loops.iter_mut().map(|l| &mut l.heard).chain(says.shots.iter_mut().map(|s| &mut s.heard)) {
+            (h.left, h.right) = (h.left * k, h.right * k);
         }
         self.since = breach.since;
     }
@@ -543,6 +557,7 @@ fn listen(
     (mayhem, left): (Res<Mayhem>, Res<Left>),
 ) {
     let Some(cam) = cams.iter().next() else { return };
+    let t = time.elapsed_secs();
     let held = paused.is_some_and(|p| p.0);
     let mut says = Says::default();
     let (scene, dark) = story.map_or((Scene::Flying, 0.0), |s| (s.scene, s.dark()));
@@ -550,6 +565,16 @@ fn listen(
     if !held {
         let ears = Ears { at: cam.translation, right: *cam.right() };
         sound.all(&mut says, ears, scene, dark, &pilot, &wall, &breach, &mayhem, left.0 > 0, time.delta_secs());
+    }
+    if sound.told {
+        for s in &says.shots {
+            println!("{t:7.2} {:?} {scene:?} {} {:.3} {:.3} in {:.2}", breach.since, CLIPS[s.clip], s.heard.left, s.heard.right, s.wait);
+        }
+        if (t * 60.0).round() as u32 % 30 == 0 {
+            let mut l: Vec<_> = says.loops.iter().map(|l| (l.heard.left.hypot(l.heard.right), format!("{} {:.3} x{:.2}", CLIPS[l.clip], l.heard.left.hypot(l.heard.right), l.rate))).collect();
+            l.sort_by(|a, b| b.0.total_cmp(&a.0));
+            println!("{t:7.2} {:?} {scene:?}: {}", breach.since, l.iter().take(12).map(|l| l.1.as_str()).collect::<Vec<_>>().join(", "));
+        }
     }
     let desk = sound.desk.clone();
     let Ok(mut d) = desk.lock() else { return };

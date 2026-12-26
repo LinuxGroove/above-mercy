@@ -75,6 +75,10 @@ pub fn plugin(app: &mut App) {
         .add_systems(Last, choose);
 }
 
+/// Who recorded what the game's sounds are made from, where the license asks
+/// for a name (`assets/sound/SOURCES.md` has everyone, and which is whose).
+const HEARD: &str = "Sounds made from Freesound recordings by alanmckinney, artifact, astronaut_13579, audible-edge, barrigan, Benboncan, Black Snow, bulbastre, CastIronCarousel, CGEffex, Charel Sytze, cmusounddesign, Corsica_S, datasoundsample, dkaufman, edwar64896, FreqMan, Grigore, Halleck, HerbertBoland, ignotus, inchadney, InspectorJ, Jagadamba, jorickhoofd, JustinBW, KeyKrusher, klankbeeld, LG, MAJ061785, marsebastia, martats, mikaelfernstrom, newagesoup, OwlStorm, pkorac, primeval_polypod, qubodup, RICHERlandTV, roubignolle, RSilveira_88, sandyrb, Satoration, thanvannispen, unchaz and zimbot, CC BY 3.0, cut and mixed.";
+
 const WHITE: Color = Color::srgb(0.97, 0.95, 0.91);
 
 fn build(mut commands: Commands, fonts: Res<Fonts>, touch: Option<Res<ByTouch>>) {
@@ -121,6 +125,7 @@ fn build(mut commands: Commands, fonts: Res<Fonts>, touch: Option<Res<ByTouch>>)
         // the license asks for this wherever the cars are
         p.spawn(says("Cars by Daniel Zhabotinsky, dmitry04, BaldGuyMartin, pixeluvw and source5525, changed, CC BY 4.0. Rock, concrete and tree scans from Poly Haven.", &fonts.plain, 1.8));
         p.spawn(says("People from MakeHuman, moving as captured by mocap.cs.cmu.edu (NSF EIA-0196217).", &fonts.plain, 1.8));
+        p.spawn((says(HEARD, &fonts.plain, 1.5), TextLayout::justify(Justify::Center), Node { max_width: vh(150), ..default() }));
     });
 }
 
@@ -347,6 +352,15 @@ mod tests {
 
     fn quits(app: &App) -> bool {
         app.should_exit().is_some()
+    }
+
+    #[test]
+    fn everyone_who_asks_is_named() {
+        let list = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/sound/SOURCES.md")).unwrap();
+        for l in list.lines().filter(|l| l.contains("| [CC BY")) {
+            let by = l.split('|').nth(1).unwrap().trim();
+            assert!(HEARD.contains(by), "{by} isn't on the pause page");
+        }
     }
 
     #[test]
