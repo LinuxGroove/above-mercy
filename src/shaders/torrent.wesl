@@ -18,7 +18,7 @@ struct In {
     @location(0) position: vec3<f32>,
 };
 struct Out {
-    @builtin(position) clip: vec4<f32>,
+    @builtin(position) @invariant clip: vec4<f32>,
     @location(0) p: vec3<f32>,
     @location(1) n: vec3<f32>,
     // the water's own place, which it carries with it, and its foam
@@ -138,6 +138,27 @@ fn unseen(p: vec3<f32>, room: f32) -> bool {
     let y = room * length(vec3(m[0].y, m[1].y, m[2].y));
     return w < 0.0 || abs(c.x) > w + x || abs(c.y) > w + y;
 }
+fn front_unseen(at: vec2<f32>) -> bool {
+    let t = env.broke.x;
+    return t <= 6.5 || unseen(ridden(t, at.x, at.y).p, 18.0 + 0.05 * at.y + 30.0 * (1.0 - smoothstep(6.5, 13.0, t)));
+}
+struct Depth {
+    @builtin(position) @invariant clip: vec4<f32>,
+};
+// only how far off the front is, before anything is coloured, so what it
+// covers never is. The sums have to be the same as `vertex`'s.
+@vertex
+fn depth(v: In) -> Depth {
+    var o: Depth;
+    o.clip = vec4(0.0, 0.0, -1.0, 1.0);
+    if env.broke.x < 0.0 || v.position.z < 1.5 || front_unseen(v.position.xy) { return o; }
+    let a = rolling(v.position.x, v.position.y);
+    o.clip = view.clip_from_world * vec4(a.p, 1.0);
+    // where it's still tearing, with holes in it, it hides nothing: endlessly
+    // far off, and what's between here and there behind the real thing
+    if a.here < 6.0 { o.clip.z = 0.0; }
+    return o;
+}
 @vertex
 fn vertex(v: In) -> Out {
     var o: Out;
@@ -149,10 +170,7 @@ fn vertex(v: In) -> Out {
     // beside or behind the camera, or hasn't come down the canyon yet
     let since = env.broke.x;
     var skip = v.position.z < 0.5 && v.position.y > since + 1.3;
-    if v.position.z > 1.5 {
-        let s = v.position.y;
-        skip = since <= 6.5 || unseen(ridden(since, v.position.x, s).p, 18.0 + 0.05 * s + 30.0 * (1.0 - smoothstep(6.5, 13.0, since)));
-    }
+    if v.position.z > 1.5 { skip = front_unseen(v.position.xy); }
     if skip {
         o.clip = vec4(0.0, 0.0, -1.0, 1.0);
         return o;

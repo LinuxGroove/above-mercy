@@ -214,19 +214,28 @@ impl Material for RubbleMaterial {
 }
 
 impl Material for TorrentMaterial {
-    fn enable_prepass() -> bool {
-        false
-    }
     fn vertex_shader() -> ShaderRef {
         TORRENT.into()
     }
     fn fragment_shader() -> ShaderRef {
         TORRENT.into()
     }
+    /// The front hides most of the canyon once it's in the town, and a good
+    /// deal of itself, so its depth is laid down first too.
+    fn prepass_vertex_shader() -> ShaderRef {
+        TORRENT.into()
+    }
     fn enable_shadows() -> bool {
         false
     }
     fn specialize(_: &MaterialPipeline, d: &mut RenderPipelineDescriptor, layout: &MeshVertexBufferLayoutRef, _: MaterialPipelineKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
+        if d.label.as_ref().is_some_and(|l| l.contains("prepass")) {
+            d.vertex.entry_point = Some("depth".into());
+            d.primitive.cull_mode = None;
+            d.vertex.buffers = vec![layout.0.get_layout(&[Mesh::ATTRIBUTE_POSITION.at_shader_location(0)])?];
+            return Ok(());
+        }
+        d.vertex.entry_point = Some("vertex".into());
         only(d, layout, &[Mesh::ATTRIBUTE_POSITION])
     }
 }

@@ -9,6 +9,7 @@ python light.py "$1" "$out" "${2:-40}"
 python write_rock.py "$1" "$out"
 python cliffs_place.py "$1" ../../assets/cliffs
 python cliffs_light.py "$1" "$out" "${2:-40}" ../../assets/cliffs
+python cliffs_far.py "$out"
 python concrete.py "$out"
 python maps.py "$1" "$out"
 python foam.py "$out"

@@ -31,9 +31,12 @@ const ROCKS: [(&str, bool); 8] = [
     ("namaqualand_cliff_02", false),
 ];
 /// Sizes a scan comes in, and how many times its own radius off the lighter
-/// ones take over.
-const SIZES: usize = 3;
-const FAR: [f32; 2] = [2.4, 7.5];
+/// ones take over. The last three are `cliffs_far.py`'s, for the walls seen
+/// from the town. Past `GONE` a piece is a couple of dots across.
+const SIZES: usize = 6;
+const LIT: usize = 3;
+const FAR: [f32; 5] = [2.4, 7.5, 18.0, 40.0, 90.0];
+const GONE: f32 = 700.0;
 
 const ALONG: MeshVertexAttribute = MeshVertexAttribute::new("Along", 988_540_106, VertexFormat::Snorm16x4);
 /// Which lit corners are nearest, and how much of each.
@@ -201,7 +204,9 @@ fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut images: R
     let mut r = Reader(&raw);
     let (kinds, count) = (r.count(), r.count());
     assert_eq!(kinds, ROCKS.len(), "the bake has other rocks");
-    let models: Vec<(Mesh, f32, f32)> = (0..kinds * SIZES).map(|_| r.mesh()).collect();
+    let more = zstd::decode_all(&load::bytes("bake/cliffs_far.z")[..]).expect("the cliffs far off");
+    let mut m = Reader(&more);
+    let models: Vec<(Mesh, f32, f32)> = (0..kinds * SIZES).map(|k| if k % SIZES < LIT { r.mesh() } else { m.mesh() }).collect();
     let (mut told, mut stand) = (vec![[0f32; 4]; count], Vec::with_capacity(count));
     for told in &mut told {
         let (model, first) = (r.count(), r.count());
@@ -269,11 +274,12 @@ fn tell(env: Res<Env>, cliffs: Res<Cliffs>, mut looks: ResMut<Assets<CliffMateri
 }
 
 /// The further off a piece is, the lighter the one that's drawn.
-fn thin_out(cliffs: Res<Cliffs>, cam: Query<(&Transform, &Projection), With<Camera3d>>, mut pieces: Query<(&Transform, &mut Cliff, &mut Mesh3d), Without<Camera3d>>) {
+fn thin_out(cliffs: Res<Cliffs>, cam: Query<(&Transform, &Projection), With<Camera3d>>, mut pieces: Query<(&Transform, &mut Cliff, &mut Mesh3d, &mut Visibility), Without<Camera3d>>) {
     let Ok((cam, lens)) = cam.single() else { return };
     let zoom = if let Projection::Perspective(p) = lens { (p.fov * 0.5).tan() / 0.5 } else { 1.0 };
-    for (at, mut cliff, mut mesh) in &mut pieces {
+    for (at, mut cliff, mut mesh, mut seen) in &mut pieces {
         let d = at.translation.distance(cam.translation) * zoom / cliff.radius;
+        seen.set_if_neq(if d > GONE { Visibility::Hidden } else { Visibility::Inherited });
         let size = FAR.iter().enumerate().filter(|(i, f)| d > **f * if cliff.size > *i { 0.94 } else { 1.0 }).count();
         if size != cliff.size {
             cliff.size = size;

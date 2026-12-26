@@ -39,7 +39,7 @@ tools/bake/all.sh WORK 40                              # bakes the light, meshes
 | `src/film.rs` | The stand-in pilot, flying through `Sticks` as a player does |
 | `src/look.rs`, `src/load.rs` | The canyon, `Env` (the sun and the pilot, for every shader), loading bakes and scans |
 | `src/surfaces.rs`, `tools/bake/concrete.py` | The dam's face (its poured panels, and broken concrete inside the cracks, are made by `concrete.py`), the lake and the river |
-| `src/cliffs.rs`, `src/shaders/cliff.wesl`, `tools/bake/cliffs_*.py` | Photo-scanned rock over the canyon's walls: `cliffs_scan.py` gives each scan sides, `cliffs_place.py` sets them, `cliffs_light.py` lights them (and the made rock round them) into `bake/cliffs.z`; three sizes by distance |
+| `src/cliffs.rs`, `src/shaders/cliff.wesl`, `tools/bake/cliffs_*.py` | Photo-scanned rock over the canyon's walls: `cliffs_scan.py` gives each scan sides, `cliffs_place.py` sets them, `cliffs_light.py` lights them (and the made rock round them) into `bake/cliffs.z`; three sizes by distance, and three more from `cliffs_far.py` (`bake/cliffs_far.z`, made again after `cliffs.z`) |
 | `src/water.rs` | Leaks as jets: the mist worked out in a grid each frame, and up to 1.5 million spray quads placed by the vertex shader |
 | `src/air.rs`, `src/smooth.rs` | Haze and light shafts, the film grade, and gathering frames into smooth edges |
 | `src/hud.rs` | The clock, people out, dam strength, grout |
@@ -57,7 +57,7 @@ tools/bake/all.sh WORK 40                              # bakes the light, meshes
 - **WESL traps:** `||` and `&&` need parentheses when mixed; `new` is reserved; a shader that fails to build is only skipped, so read the log. `ABOVE_MERCY_SHADERS` pictures are the quick way to try one.
 - **Order of a frame:** mist, air grid, solid things, air laid over them, spray, flames, `smooth`, bloom, grade.
 - Anything drawn with its own view matrix must use the frame's nudge (`TemporalJitter`), as `Air::to_clip` does, or it shimmers.
-- **Budget:** 60 fps at 1440p on amd-halo's Radeon 8060S. Run `--bench` before and after changes to shaders.
+- **Budget:** 60 fps at 1440p on amd-halo's Radeon 8060S. Run `--bench` before and after changes to shaders, and `--without=town,trees,cars,cliffs,rock,flood` (any of them) to see what each costs. Triangles smaller than a few dots are the usual culprit. The town, cliffs and flood lay their depth down first.
 
 ## Rules
 
