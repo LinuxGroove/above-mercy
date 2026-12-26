@@ -314,7 +314,9 @@ fn front_look(i: Out, eye: vec3<f32>) -> vec4<f32> {
     let zz = z + f2.lean.x * 0.8 + bend.y * 0.5;
     let thread = noise2(vec2(zz / 1.7 + bend.x, (a + env.broke.x * 5.0) / 15.0)).x + 0.6 * smoothstep(0.35, 0.08, px) * noise2(vec2(zz / 0.7, (a + env.broke.x * 6.0) / 7.0)).x;
     let k = i.q.z * 0.95 - 0.42 + 0.62 * face + 0.42 * top + (more - 0.42) * 1.5 + 0.42 * thread * (1.0 - face) * (1.0 - run);
-    let white = smoothstep(-0.05, 0.85, k);
+    // seen along its back, what's thrown up on it closes over the slicks
+    let along = 1.0 - smoothstep(0.08, 0.50, dot(ng, normalize(eye - p)));
+    let white = smoothstep(-0.05, 0.85, k + (0.20 + 0.85 * more) * along * (1.0 - run));
     let up = select(vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), abs(ng.y) > 0.75);
     let tu = normalize(cross(up, ng));
     let tv = cross(ng, tu);
@@ -347,7 +349,7 @@ fn front_look(i: Out, eye: vec3<f32>) -> vec4<f32> {
     // the air round it is full of its own spray, so its slicks give back that
     // and never a clear blue sky
     let gray = dot(o, vec3(0.3, 0.5, 0.2));
-    o = mix(o, gray * vec3(1.10, 1.0, 0.88) * 0.72, saturate((o.b - o.r * 0.88) / (gray + 1e-4) * 3.0));
+    o = mix(o, gray * vec3(1.10, 1.0, 0.88) * 0.72, saturate((o.b - o.r * 0.80) / (gray + 1e-4) * 5.0));
     return vec4(o, 0.85);
 }
 @fragment
