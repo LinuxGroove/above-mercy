@@ -125,7 +125,9 @@ pub fn run() {
     let film = opt("film").map(|to| {
         std::fs::create_dir_all(&to).expect("somewhere to put the film");
         let num = |k: &str, or: f32| opt(k).and_then(|v| v.parse().ok()).unwrap_or(or);
-        film::Film { to, frames: (num("seconds", 24.0) * film::RATE) as u32, from: num("from", 0.0), target: default() }
+        // 30 frames a second, or with --rate=60 every one the game steps
+        let every = if num("rate", 30.0) > 45.0 { 1 } else { 2 };
+        film::Film { to, frames: (num("seconds", 24.0) * 60.0) as u32 / every, every, from: num("from", 0.0), target: default() }
     });
     let plays = asked.shot.is_none() && bench.is_none();
     let hud = asked.shot.is_none() || args.iter().any(|a| a == "--hud");

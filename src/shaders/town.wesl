@@ -675,8 +675,8 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
         // smooth things give back what's across the street, not only the sky
         let r = reflect(-v, n);
         let open = saturate(s.ao * 1.6 * saturate(0.35 + dot(r, s.bent)));
-        let had = mix(s.ambient / PI * 0.35, sky_at(sky, sky_sampler, r, s.rough * 8.0), open);
-        let clear = sky_at(sky, sky_sampler, r, s.rough * 8.0);
+        let had = mix(s.ambient / PI * 0.35, sky_at(sky, sky_sampler, r, soft(s.rough)), open);
+        let clear = sky_at(sky, sky_sampler, r, soft(s.rough));
         // what's lower than the street's own rim is wet road
         let road = s.ambient / PI * 0.10;
         var far = mix(road, mix(had, clear, 0.7), smoothstep(-0.03, 0.03, r.y));
@@ -697,7 +697,7 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
         // damp stones only give back a blur of the fronts and some sky
         let r = reflect(-v, n);
         let open = saturate(s.ao * 1.6 * saturate(0.35 + dot(r, s.bent)));
-        let had = mix(s.ambient / PI * 0.35, sky_at(sky, sky_sampler, r, s.rough * 8.0), open);
+        let had = mix(s.ambient / PI * 0.35, sky_at(sky, sky_sampler, r, soft(s.rough)), open);
         let now = vec3(1.04, 1.0, 0.95) * dot(had, vec3(0.3, 0.5, 0.2)) * 0.55;
         o += env_brdf(s.rough, max(dot(n, v), 0.0), vec3(0.04)) * (now - had) * s.hollow;
     }

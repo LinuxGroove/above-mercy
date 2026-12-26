@@ -76,6 +76,11 @@ fn sky_uv(d: vec3<f32>) -> vec2<f32> {
 fn sky_at(t: texture_2d<f32>, s: sampler, d: vec3<f32>, lod: f32) -> vec3<f32> {
     return textureSampleLevel(t, s, sky_uv(d), lod).rgb * mix(1.0, 0.45, saturate(-d.y * 4.0));
 }
+// how blurred the sky picture has to be for a surface this rough: as wide as
+// the cone it gathers its light from (the picture has 17 dots to a degree)
+fn soft(rough: f32) -> f32 {
+    return clamp(11.0 + 2.0 * log2(max(rough, 0.01)), 0.0, 7.0);
+}
 fn ggx(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, rough: f32, f0: vec3<f32>) -> vec3<f32> {
     let h = normalize(v + l);
     let a = rough * rough;
@@ -134,7 +139,7 @@ fn shade(e: Env, sky: texture_2d<f32>, ss: sampler, s: Surface, eye: vec3<f32>) 
     c += diff * s.ambient * max(turn, 0.38) * max(s.hollow, 0.22);
     let r = reflect(-v, s.n);
     let open = saturate(s.ao * 1.6 * saturate(0.35 + dot(r, s.bent)) );
-    let seen = mix(s.ambient / PI * 0.35, sky_at(sky, ss, r, s.rough * 8.0), open);
+    let seen = mix(s.ambient / PI * 0.35, sky_at(sky, ss, r, soft(s.rough)), open);
     c += env_brdf(s.rough, max(dot(s.n, v), 0.0), f0) * seen * s.hollow;
     // the jetpack's fire on what's near it
     if e.flame.w > 0.0 {

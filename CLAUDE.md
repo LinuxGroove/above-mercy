@@ -10,7 +10,7 @@ cargo test                                             # the dam's rules, with n
 cargo run --release -- --sim=8                         # how long the dam lasts with nobody helping, by seed
 target/release/above-mercy --shot=a.png --size=2560x1440 --ahead=170 --spray=1200 --after=40   # a picture, no window; --view=ex,ey,ez,tx,ty,tz,lens (z up), --hud
 target/release/above-mercy --shot=a.png --size=2560x1440 --ahead=190 --bench=600               # frame times, and each pass on the graphics card
-target/release/above-mercy --film=folder --seconds=30 --from=0 --ahead=150 --hud               # a stand-in pilot flies a take, saved frame by frame
+target/release/above-mercy --film=folder --seconds=30 --from=0 --ahead=150 --hud               # a stand-in pilot flies a take, saved frame by frame (30 a second, or 60 with --rate=60)
 VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json tools/shoot.sh a.png --size=960x540 --scans=512 --after=10   # with no graphics card (about 1 s a frame)
 cargo run -- --touch --size=1280x720                   # the phone's sticks and buttons, a mouse being one finger
 tools/android.sh [arm64-v8a|x86_64]                    # the Android APK (needs the SDK and NDK; android/README.md)

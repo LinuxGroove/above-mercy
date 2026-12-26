@@ -12,6 +12,8 @@ use crate::pilot::{Pilot, Sticks, ahead, eye};
 pub struct Film {
     pub to: String,
     pub frames: u32,
+    /// Every how many of the game's sixtieths of a second one is saved.
+    pub every: u32,
     pub from: f32,
     pub target: Handle<Image>,
 }
@@ -25,9 +27,6 @@ pub struct Part {
     /// Seconds since the dam gave way.
     over: f32,
 }
-
-/// Frames a second of the take; the game itself steps twice for each.
-pub const RATE: f32 = 30.0;
 
 pub fn act(film: Option<Res<Film>>, time: Res<Time>, pilot: Res<Pilot>, wall: Res<Wall>, mut sticks: ResMut<Sticks>, mut part: Local<Part>) {
     if film.is_none() {
@@ -103,8 +102,8 @@ pub fn roll(mut commands: Commands, film: Res<Film>, time: Res<Time>, mut cams: 
         return;
     }
     *step += 1;
-    // a few to fill the picture in, then every other step
-    if *step > 6 && (*step).is_multiple_of(2) && *frame < film.frames {
+    // a few to fill the picture in, then as often as asked
+    if *step > 6 && (*step).is_multiple_of(film.every) && *frame < film.frames {
         commands.spawn(Screenshot::image(film.target.clone())).observe(save_to_disk(format!("{}/{:05}.png", film.to, *frame)));
         *frame += 1;
     } else if *frame >= film.frames && waiting.is_empty() {

@@ -160,6 +160,70 @@ for o in bpy.data.objects:
 bpy.context.view_layer.update()
 
 
+def hemmed(me, bone, sole):
+    """The cloth was only ever pushed through the boots, and came to an end in
+    rags wherever the two crossed. Here each leg goes over its boot's top and
+    stops in a turned hem. `bone` names the band round each shin."""
+    import bmesh
+    from mathutils import Vector
+
+    TURNS, FROM, HEM = 48, 0.02, 0.135
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    for q in bone:
+        c = q.mean(0)
+        n = np.linalg.svd(q - c, full_matrices=False)[2][2]
+        n *= -np.sign(n[2])
+        c = c + (0, 0.015, -0.003)
+        e = np.cross(n, (1, 0, 0))
+        e /= np.linalg.norm(e)
+        g = np.cross(n, e)
+        mine = lambda p: p[0] * c[0] > 0
+
+        def round_(p):
+            d = np.asarray(p) - c
+            x, y = d @ e, d @ g
+            return d @ n, math.atan2(y, x) / (2 * math.pi) % 1 * TURNS, math.hypot(x, y)
+
+        # how wide the boot is just under its top, every way round
+        wide = np.zeros(TURNS)
+        for p in sole[sole[:, 0] * c[0] > 0]:
+            t, a, r = round_(p)
+            if 0.07 < t < 0.16:
+                for k in (int(a) % TURNS, (int(a) + 1) % TURNS):
+                    wide[k] = max(wide[k], r)
+        for _ in range(3):
+            wide = np.maximum(wide, (np.roll(wide, 1) + wide * 2 + np.roll(wide, -1)) / 4)
+        near = [v for v in bm.verts if mine(v.co) and (v.co - Vector(c)).length < 0.45]
+        near = [v for v in near if round_(v.co)[0] > -0.02]
+        faces = {f for v in near for f in v.link_faces}
+        edges = {k for f in faces for k in f.edges}
+        cut = bmesh.ops.bisect_plane(bm, geom=list(faces) + list(edges) + near, plane_co=Vector(c + n * HEM), plane_no=Vector(n), clear_outer=True)
+        rim = [k for k in cut["geom_cut"] if isinstance(k, bmesh.types.BMEdge)]
+        for v in {v for v in bm.verts if mine(v.co) and (v.co - Vector(c)).length < 0.45}:
+            t, a, r = round_(v.co)
+            if t < FROM:
+                continue
+            i = int(a)
+            w = wide[i % TURNS] * (1 - a + i) + wide[(i + 1) % TURNS] * (a - i) + 0.006
+            # what's left of its folds hangs over that
+            u = min((t - FROM) / 0.05, 1)
+            u = u * u * (3 - 2 * u)
+            to = max(r, w + 0.25 * max(r - w + 0.02, 0) + 0.002 * math.sin(a / TURNS * 2 * math.pi * 7 + t * 30))
+            new = c + n * t + (np.asarray(v.co) - c - n * t) * (1 + (to / r - 1) * u)
+            v.co = Vector(new)
+        # turned up over itself, and stitched there
+        for out, down in ((0.005, 0.002), (0.0, -0.024), (-0.006, -0.002)):
+            more = bmesh.ops.extrude_edge_only(bm, edges=rim)["geom"]
+            for v in (v for v in more if isinstance(v, bmesh.types.BMVert)):
+                t, _, r = round_(v.co)
+                side = (np.asarray(v.co) - c - n * t) / r
+                v.co = Vector(np.asarray(v.co) + side * out + n * down)
+            rim = [k for k in more if isinstance(k, bmesh.types.BMEdge)]
+    bm.to_mesh(me)
+    bm.free()
+
+
 def belongs(o, me):
     """Which part it is, and how each corner moves as the nozzles open."""
     p = np.empty(len(me.vertices) * 3, np.float32)
@@ -198,12 +262,78 @@ def belongs(o, me):
 
 
 dg = bpy.context.evaluated_depsgraph_get()
+
+
+def spots(name):
+    o = bpy.data.objects[name]
+    me = o.evaluated_get(dg).data
+    p = np.empty(len(me.vertices) * 3, np.float32)
+    me.vertices.foreach_get("co", p)
+    m = np.array(o.matrix_world)
+    return p.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]
+
+
+SHINS, BOOTS = [spots("strap.003"), spots("strap.008")], spots("boots")
+
+
+def buckled(q, sole, down, tip, wide, mat):
+    """A strap round a boot `down` below the band on its shin, tipped forward by
+    `tip`, with its buckle on the outside. As points, quads and a material."""
+    c = q.mean(0)
+    n = np.linalg.svd(q - c, full_matrices=False)[2][2]
+    n *= -np.sign(n[2])
+    out = np.array([math.copysign(1, c[0]), 0, 0])
+    out -= n * (out @ n)
+    out /= np.linalg.norm(out)
+    ahead = np.cross(n, out)
+    m = n * math.cos(tip) + ahead * math.copysign(math.sin(tip), ahead[1])
+    b = sole[sole[:, 0] * c[0] > 0]
+    at = c + n * down
+    at = b[np.abs((b - at) @ m) < 0.012].mean(0)
+    e = out - m * (out @ m)
+    e /= np.linalg.norm(e)
+    g = np.cross(m, e)
+    d = b[np.abs((b - at) @ m) < wide] - at
+    a, r = np.arctan2(d @ g, d @ e), np.hypot(d @ g, d @ e)
+    N = 72
+    t = np.linspace(-np.pi, np.pi, N, endpoint=False)
+    far = np.array([r[np.abs((a - k + np.pi) % (2 * np.pi) - np.pi) < 0.12].max() for k in t])
+    far = (np.roll(far, 1) + far * 2 + np.roll(far, -1)) / 4 + 0.001
+    rows = [(-0.001, -0.5), (0.0032, -0.5), (0.0042, -0.35), (0.0042, 0.35), (0.0032, 0.5), (-0.001, 0.5)]
+    v = [at + (e * math.cos(k) + g * math.sin(k)) * (f + o) + m * h * wide for o, h in rows for k, f in zip(t, far)]
+    f = [(i * N + j, i * N + (j + 1) % N, (i + 1) * N + (j + 1) % N, (i + 1) * N + j) for i in range(len(rows) - 1) for j in range(N)]
+    parts = [(v, f, mat)]
+    # the buckle: a frame of four bars and its tongue
+    r0 = far[N // 2] + 0.0055
+    p = lambda x, y, z: at + e * (r0 + z) + g * x + m * y
+    w, h = wide * 0.75, wide * 0.72
+    for x0, x1, y0, y1 in ((-w, w, h - 0.004, h), (-w, w, -h, -h + 0.004), (-w, -w + 0.004, -h, h), (w - 0.004, w, -h, h), (-w, w, -0.0015, 0.0015)):
+        k = [p(x, y, z) for z in (0.0, 0.004) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+        parts.append((k, [(3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], "steel"))
+    return parts
+
+
+for q in SHINS:
+    for down, tip, wide in ((0.190, 0.0, 0.019), (0.252, 0.0, 0.019)):
+        for v, f, mat in buckled(q, BOOTS, down, tip, wide, "web"):
+            me = bpy.data.meshes.new("buckled")
+            me.from_pydata([tuple(p) for p in v], [], f)
+            me.materials.append(bpy.data.materials[mat])
+            me.shade_smooth()
+            me.set_sharp_from_angle(angle=math.radians(35))
+            o = bpy.data.objects.new("buckled", me)
+            bpy.context.scene.collection.objects.link(o)
+            o["part"] = "body"
+bpy.context.view_layer.update()
+dg = bpy.context.evaluated_depsgraph_get()
 new = []
 for o in list(bpy.data.objects):
     if o.type not in ("MESH", "CURVE", "FONT"):
         continue
     me = bpy.data.meshes.new_from_object(o.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg)
     me.transform(o.matrix_world)
+    if o.name == "suit":
+        hemmed(me, SHINS, BOOTS)
     while len(me.uv_layers):
         me.uv_layers.remove(me.uv_layers[0])
     q = bpy.data.objects.new("p", me)
