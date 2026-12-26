@@ -14,7 +14,21 @@ use crate::load;
 use crate::look::{self, Env, Maps};
 
 pub const TOWN: Handle<Shader> = bevy::asset::uuid_handle!("6e0a1f0e-3a43-4c0a-9a0f-0d5d1f0c7a41");
+const TOWN_DEPTH: Handle<Shader> = bevy::asset::uuid_handle!("6e0a1f0e-3a43-4c0a-9a0f-0d5d1f0c7a43");
 pub const TREE: Handle<Shader> = bevy::asset::uuid_handle!("6e0a1f0e-3a43-4c0a-9a0f-0d5d1f0c7a42");
+
+/// Both sides of Main Street, for what gives them back.
+pub const STREET: &str = include_str!("shaders/street.wesl");
+
+/// The pictures of the town the cars in it need too.
+#[derive(Resource)]
+pub struct Street {
+    pub picture: Handle<Image>,
+    pub shadow: Handle<Image>,
+    pub from_sun: FromSun,
+    pub cars: Handle<Image>,
+    pub sides: Handle<Image>,
+}
 
 /// How the shadow picture lies over the town (`FromSun` in sunmap.wesl).
 #[derive(Clone, Copy, ShaderType, Debug)]
@@ -48,6 +62,12 @@ pub struct TownMaterial {
     /// Where each piece is, so the water can take it whole.
     #[texture(11, filterable = false)]
     pieces: Handle<Image>,
+    /// The cars along the street and how they look from the side, for the
+    /// road under them and its puddles.
+    #[texture(12, filterable = false)]
+    cars: Handle<Image>,
+    #[texture(13)]
+    sides: Handle<Image>,
 }
 
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
@@ -88,15 +108,26 @@ impl Material for TownMaterial {
     fn fragment_shader() -> ShaderRef {
         TOWN.into()
     }
+    fn prepass_vertex_shader() -> ShaderRef {
+        TOWN_DEPTH.into()
+    }
     fn enable_shadows() -> bool {
         false
     }
     fn specialize(_: &MaterialPipeline, d: &mut RenderPipelineDescriptor, layout: &MeshVertexBufferLayoutRef, _: MaterialPipelineKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
+        if d.label.as_ref().is_some_and(|l| l.contains("prepass")) {
+            d.primitive.cull_mode = None;
+            d.vertex.buffers = vec![layout.0.get_layout(&[Mesh::ATTRIBUTE_POSITION.at_shader_location(0), load::FACING.at_shader_location(1)])?];
+            return Ok(());
+        }
         packed(d, layout)
     }
 }
 
 impl Material for TreeMaterial {
+    fn enable_prepass() -> bool {
+        false
+    }
     fn vertex_shader() -> ShaderRef {
         TREE.into()
     }
@@ -134,12 +165,13 @@ pub fn plugin(app: &mut App) {
     app.add_plugins((MaterialPlugin::<TownMaterial>::default(), MaterialPlugin::<TreeMaterial>::default()));
     let sun = include_str!("shaders/sunmap.wesl");
     let mut shaders = app.world_mut().resource_mut::<Assets<Shader>>();
-    let _ = shaders.insert(&TOWN, look::shader_with("town.wesl", include_str!("shaders/town.wesl"), &[("sunmap.wesl", sun), ("flood.wesl", crate::breach::FLOOD)]));
+    let _ = shaders.insert(&TOWN, look::shader_with("town.wesl", include_str!("shaders/town.wesl"), &[("sunmap.wesl", sun), ("flood.wesl", crate::breach::FLOOD), ("street.wesl", STREET)]));
+    let _ = shaders.insert(&TOWN_DEPTH, look::shader_with("town_depth.wesl", include_str!("shaders/town_depth.wesl"), &[("flood.wesl", crate::breach::FLOOD)]));
     let _ = shaders.insert(&TREE, look::shader_with("tree.wesl", include_str!("shaders/tree.wesl"), &[("sunmap.wesl", sun), ("flood.wesl", crate::breach::FLOOD)]));
     app.add_systems(Startup, build).add_systems(PostUpdate, (tell, thin_out));
 }
 
-fn floats(b: &[u8]) -> Vec<f32> {
+pub fn floats(b: &[u8]) -> Vec<f32> {
     b.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect()
 }
 
@@ -148,17 +180,7 @@ fn shadow() -> (Image, FromSun) {
     const S: usize = 4096;
     let raw = zstd::decode_all(&load::bytes("bake/town_sun.z")[..]).expect("the town's shadow");
     let h = floats(&raw[..72]);
-    let (low, high) = raw[72..].split_at(S * S);
-    // each number is how much it differs from the one before it in its row
-    let mut out = Vec::with_capacity(S * S * 2);
-    for (l, h) in low.chunks_exact(S).zip(high.chunks_exact(S)) {
-        let mut v = 0u16;
-        for (l, h) in l.iter().zip(h) {
-            v = v.wrapping_add(u16::from_le_bytes([*l, *h]));
-            out.extend_from_slice(&v.to_le_bytes());
-        }
-    }
-    let mut im = load::raw(out, S as u32, S as u32, 1, TextureFormat::Depth16Unorm, 1);
+    let mut im = load::raw(load::from_steps(&raw[72..], S), S as u32, S as u32, 1, TextureFormat::Depth16Unorm, 1);
     im.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
         mag_filter: ImageFilterMode::Linear,
         min_filter: ImageFilterMode::Linear,
@@ -175,7 +197,7 @@ fn shadow() -> (Image, FromSun) {
 }
 
 /// A picture with its smaller sizes.
-fn picture(name: &str, u: ImageAddressMode, aniso: u16) -> Image {
+pub fn picture(name: &str, u: ImageAddressMode, aniso: u16) -> Image {
     let im = load::picture(name).to_rgba8();
     let (w, h) = im.dimensions();
     let (data, n) = load::mips(im.into_raw(), w as usize, h as usize, false);
@@ -267,15 +289,20 @@ fn build(
 ) {
     let (shadow, from_sun) = shadow();
     let shadow = images.add(shadow);
+    let street = images.add(picture("bake/street.png", ImageAddressMode::ClampToEdge, 4));
+    let (cars, sides) = (images.add(crate::cars::table()), images.add(crate::cars::sides()));
+    commands.insert_resource(Street { picture: street.clone(), shadow: shadow.clone(), from_sun, cars: cars.clone(), sides: sides.clone() });
     let stone = stones.add(TownMaterial {
         env: *env,
         scan_color: maps.scan_color.clone(),
         scan_shape: maps.scan_shape.clone(),
         sky: maps.sky.clone(),
-        street: images.add(picture("bake/street.png", ImageAddressMode::ClampToEdge, 4)),
+        street,
         shadow: shadow.clone(),
         from_sun,
         pieces: images.add(pieces()),
+        cars,
+        sides,
     });
     let leaf = leaves.add(TreeMaterial { env: *env, leaves: images.add(picture("bake/leaves.png", ImageAddressMode::ClampToEdge, 4)), sky: maps.sky.clone(), shadow, from_sun });
     let still = || (NotShadowCaster, NotShadowReceiver);

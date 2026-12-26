@@ -16,6 +16,8 @@ import bevy_pbr::render::mesh_view_bindings::view;
 @group(3) @binding(10) var<uniform> from_sun: FromSun;
 // each piece of town: its lowest corner and what sort it is, its highest
 @group(3) @binding(11) var pieces: texture_2d<f32>;
+@group(3) @binding(12) var cars: texture_2d<f32>;
+@group(3) @binding(13) var sides: texture_2d<f32>;
 
 struct In {
     @location(0) position: vec3<f32>,
@@ -27,7 +29,7 @@ struct In {
     @location(5) make: vec4<f32>,
 };
 struct Out {
-    @builtin(position) clip: vec4<f32>,
+    @builtin(position) @invariant clip: vec4<f32>,
     @location(0) p: vec3<f32>,
     @location(1) n: vec3<f32>,
     @location(2) color: vec4<f32>,
@@ -95,19 +97,6 @@ fn vertex(v: In) -> Out {
     return o;
 }
 
-const YM = -96.0;
-
-// what's across the street, along a way out of it
-fn across(p: vec3<f32>, r: vec3<f32>, back: vec3<f32>) -> vec3<f32> {
-    if abs(r.z) < 1e-3 || abs(p.z - YM) > 11.0 { return back; }
-    let side = sign(r.z);
-    let t = (YM + side * 10.6 - p.z) / r.z;
-    let q = p + r * max(t, 0.0);
-    let uv = vec2((q.x - 880.0) / 512.0, (q.y + 6.0) / 26.0);
-    if uv.y < 0.0 || uv.y > 1.0 || uv.x < 0.0 || uv.x > 1.0 { return back; }
-    let c = textureSampleLevel(street, street_sampler, vec2(uv.x, clamp(uv.y, 0.004, 0.996) * 0.5 + select(0.0, 0.5, side > 0.0)), 0.0);
-    return mix(back, c.rgb * c.rgb * 8.0, smoothstep(0.4, 0.6, c.a));
-}
 fn scan(uv: vec2<f32>, layer: i32) -> vec3<f32> {
     let c = textureSample(scan_color, scan_sampler, uv, layer).rgb;
     return c * c * 2.0;
@@ -143,7 +132,10 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
         // walls and roofs come apart along ragged lines
         let q = p / 1.7;
         let k = noise3(q) * 0.62 + noise3(q * 2.7 + 9.0) * 0.38;
-        if k < gone * 0.70 { discard; }
+        if k < gone * 0.62 { discard; }
+        // and what's pulled out like a sheet has broken instead
+        let far = max(length(dpdx(i.at.xyz)) / max(length(dpdx(p)), 1e-5), length(dpdy(i.at.xyz)) / max(length(dpdy(p)), 1e-5));
+        if far > 1.35 + 0.5 * k { discard; }
     }
     let eye = view.world_position.xyz;
     let v = normalize(eye - i.at.xyz);
@@ -242,16 +234,40 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
         let ba = select(back.x, back.z, abs(ng.x) > 0.6);
         let things = fbm(vec3(ba * 1.3, back.y * 1.1, dice * 77.0));
         let shelf = smoothstep(0.42, 0.5, fract(back.y / 0.52 + 0.1)) * step(0.5, noise3(vec3(ba * 5.0, floor(back.y / 0.52), dice * 9.0)));
-        // blinds and drapes just behind the glass
-        let drape = select(smoothstep(0.35, 0.5, abs(fract(along * 0.5 + dice) - 0.5)) * 0.8, 0.0, kind == 8);
-        let fold = 0.75 + 0.25 * sin(along * 46.0);
+        // what hangs just behind the glass: drapes drawn to the sides, a shade
+        // part of the way down, or slatted blinds, and some have nothing
+        let sort = floor(fract(dice * 37.0) * 4.0);
+        let from_top = fract(p.y / 2.9 + dice);
+        var hung = 0.0;
+        var cloth = vec3(0.36, 0.33, 0.27);
+        var fold = 1.0;
+        if kind == 6 {
+            if sort < 1.0 {
+                hung = smoothstep(0.24, 0.30, abs(fract(along * 0.62 + dice) - 0.5));
+                fold = 0.62 + 0.38 * sin(along * 41.0 + sin(p.y * 1.7) * 0.8);
+                cloth = mix(vec3(0.40, 0.37, 0.31), vec3(0.24, 0.10, 0.08), step(0.6, fract(dice * 91.0)));
+            } else if sort < 2.0 {
+                hung = step(0.35 + 0.4 * fract(dice * 53.0), from_top);
+                cloth = vec3(0.44, 0.40, 0.31);
+            } else if sort < 3.0 {
+                let slat = fract(p.y / 0.05);
+                hung = mix(0.62, smoothstep(0.22, 0.34, slat), 1.0 - smoothstep(0.008, 0.03, px));
+                fold = 0.65 + 0.5 * slat;
+                cloth = vec3(0.42, 0.41, 0.38);
+            }
+        }
         if lit {
             let warm = select(vec3(1.0, 0.62, 0.30) * 2.0, vec3(1.0, 0.60, 0.27) * 3.2, kind == 8);
-            glow = warm * mix((0.25 + 0.9 * things) * mix(1.0, 0.35, shelf), 0.9 * fold, drape);
+            glow = warm * mix((0.25 + 0.9 * things) * mix(1.0, 0.35, shelf), 0.8 * fold, hung);
         } else {
-            c = mix(c * (0.5 + things), vec3(0.30, 0.27, 0.22) * fold, drape * 0.55);
+            // the room's own floor and back wall, lost in its shade
+            c = mix(c * (0.5 + things) + vec3(0.030, 0.026, 0.021) * smoothstep(0.35, 0.75, things), cloth * fold, hung * 0.8);
         }
-        n = normalize(ng + (side * noise2(vec2(along, p.y) * 0.8).x + up * noise2(vec2(along, p.y) * 0.8 + 7.0).x) * 0.02);
+        // no two panes sit quite alike, and old glass has a wave in it, so
+        // each gives back its own bit of the sky
+        let pane = hash2(floor(vec2(along / 0.55, p.y / 0.95)) + dice * 17.0);
+        let wave = vec2(noise2(vec2(along, p.y) * 1.3).x, noise2(vec2(along, p.y) * 1.3 + 7.0).x);
+        n = normalize(ng + (side * (pane.x * 0.022 + wave.x * 0.018) + up * (pane.y * 0.03 + wave.y * 0.018)) * select(1.0, 0.4, kind == 8));
         s.rough = 0.05;
     } else if kind == 9 {
         let uv = p.xz;
@@ -327,6 +343,11 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
     let l = i.light.rgb;
     s.ambient = mix(l * l * 32.0, vec3(1.7, 1.75, 2.0) * (0.75 + 0.35 * ng.y), gone * 0.7);
     s.ao = i.light.a;
+    if (kind == 9 || kind == 11) && env.broke.x < 25.0 && abs(p.z - YM) < 7.5 {
+        let k = beside(p);
+        s.ambient *= k;
+        s.ao *= k;
+    }
     s.bent = normalize(i.bent + vec3(1e-4));
     var o = shade(env, sky, sky_sampler, s, eye);
     if s.rough < 0.3 && (kind == 9 || kind == 6 || kind == 7 || kind == 8 || kind == 0) {
@@ -337,7 +358,11 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
         let clear = sky_at(sky, sky_sampler, r, s.rough * 8.0);
         // what's lower than the street's own rim is wet road
         let road = s.ambient / PI * 0.10;
-        let now = across(p, r, mix(road, mix(had, clear, 0.7), smoothstep(-0.03, 0.03, r.y)));
+        var now = across(p, r, mix(road, mix(had, clear, 0.7), smoothstep(-0.03, 0.03, r.y)));
+        if kind == 9 && abs(p.z - YM) < 4.1 && gone < 0.05 {
+            let car = car_in(p, r);
+            now = mix(now, car.rgb, car.a);
+        }
         o += env_brdf(s.rough, max(dot(n, v), 0.0), mix(vec3(0.04), c, s.metal)) * (now - had) * s.hollow;
     }
     // the lights go out with the first of it

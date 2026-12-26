@@ -18,6 +18,10 @@ import bevy_pbr::render::mesh_view_bindings::view;
 @group(3) @binding(12) var soaked: texture_2d<f32>;
 // when each bit of the wall goes, and how far it is from what's left
 @group(3) @binding(13) var going: texture_2d<f32>;
+// the concrete close up: panels one pour wide and five lifts tall
+@group(3) @binding(14) var panel_color: texture_2d_array<f32>;
+@group(3) @binding(15) var panel_sampler: sampler;
+@group(3) @binding(16) var panel_shape: texture_2d_array<f32>;
 
 const PHI = 1.08210414;
 const RADIUS = 215.0;
@@ -84,35 +88,72 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     let sh = textureSample(face_shape, face_sampler, uv).rgb;
     var g = vec2(sh.x - 0.5, sh.y - 0.5) / 1.2 * 1.4;
     var rough = sh.z;
-    // the concrete close up, at two sizes so it never repeats plainly
-    let q1 = m / 5.42;
-    let q2 = vec2(m.x, -m.y) / 1.9 + 0.37;
-    let d1 = textureSample(scan_color, scan_sampler, vec2(q1.x, -q1.y), 6).rgb;
-    let d2 = textureSample(scan_color, scan_sampler, q2, 5).rgb;
-    let s1 = textureSample(scan_shape, scan_sampler, vec2(q1.x, -q1.y), 6);
-    let s2 = textureSample(scan_shape, scan_sampler, q2, 1);
-    let k1 = dot(d1 * d1, vec3(0.6667));
-    let k2 = dot(d2 * d2, vec3(0.6667));
-    c *= mix(1.0, k1, 0.35) * mix(1.0, k2, 0.3);
-    g -= (s1.xy * 2.0 - 1.0) * vec2(1.0, 1.0) * 0.16 + (s2.xy * 2.0 - 1.0) * 0.12;
-    var hollow = mix(0.86, 1.0, s2.z);
+    // the concrete close up. Panels meet at the pours' own joints, so each
+    // is any of them, either way round
+    let grid = m / vec2(15.2, 7.62);
+    let cell = floor(grid);
+    let roll_ = pcg(bitcast<u32>(i32(cell.x) * 71 + i32(cell.y) * 1013 + 9001));
+    let turned = select(1.0, -1.0, (roll_ & 256u) > 0u);
+    let at = vec2(grid.x * turned, -grid.y);
+    let ax = dpdx(at);
+    let ay = dpdy(at);
+    let d1 = textureSampleGrad(panel_color, panel_sampler, at, roll_ % 3u, ax, ay).rgb;
+    let s1 = textureSampleGrad(panel_shape, panel_sampler, at, roll_ % 3u, ax, ay).rgb;
+    c *= d1 * d1 * 2.0;
+    g += (s1.xy - 0.5) * 2.5 * vec2(turned, 1.0);
+    // and its grit, from a scan, once near enough to see it
+    let gritty = 1.0 - smoothstep(6.0, 28.0, dist);
+    if gritty > 0.0 {
+        let q2 = vec2(m.x, -m.y) / 1.35 + 0.37;
+        let d2 = textureSampleGrad(scan_color, scan_sampler, q2, 5, dpdx(m) / 1.35 * vec2(1.0, -1.0), dpdy(m) / 1.35 * vec2(1.0, -1.0)).rgb;
+        c *= mix(1.0, dot(d2 * d2, vec3(0.6667)), 0.35 * gritty);
+    }
+    var hollow = s1.z;
+    // what stands out shades what's behind it
+    var shaded = smoothstep(0.25, 0.80, s1.z);
 
     // ---- what's gone wrong
-    let h = textureSample(harm, face_sampler, uv);
     let wander = vec2(fbm2(m * 1.7, 3), fbm2(m * 1.7 + 31.0, 3));
     let fine = fbm2(m * 7.0, 3);
+    // the map is coarse; cracks are led about finer than it can hold
+    let led = wander * 0.17 + vec2(fine, noise2(m * 5.3 + 60.0).x) * 0.05;
+    let h = textureSample(harm, face_sampler, uv + led * vec2(1.0 / 465.31, -1.0 / 224.0));
     var away = h.r * 2.0;
     let wide = h.g * 0.8;
     let wet0 = textureSample(soaked, face_sampler, uv).r;
     let grout = h.b;
-    // the map is coarse; its edge is broken up finer than it can hold
-    away += (wander.x * 0.16 + fine * 0.05) * smoothstep(0.0, 0.05, wide);
+    // and one lip isn't the other
+    away += (wander.x * 0.10 + fine * 0.05) * smoothstep(0.06, 0.4, wide);
     let px = max(fwidth(m.x), fwidth(m.y));
+    // which way it is from the crack, along the wall and up it
+    let jx = dpdx(m);
+    let jy = dpdy(m);
+    let det = jx.x * jy.y - jx.y * jy.x;
+    let from_it = vec2(jy.y * dpdx(away) - jx.y * dpdy(away), jx.x * dpdy(away) - jy.x * dpdx(away)) / (abs(det) + 1e-12) * sign(det);
+    let out_of_it = from_it / max(length(from_it), 0.4);
     let crack = (1.0 - smoothstep(wide * 0.5 - px * 0.6, wide * 0.5 + px * 0.9, away)) * smoothstep(0.004, 0.02, wide) * saturate(wide * 1.8 / px + 0.42);
-    let chipped = (1.0 - smoothstep(wide * 0.9, wide * 0.9 + 0.25 + wide, away + fine * 0.3)) * smoothstep(0.03, 0.15, wide);
-    c = mix(c, vec3(0.50, 0.47, 0.42) * (0.75 + fine * 0.6), chipped * 0.55);
-    g += normalize(vec2(dpdx(away) , dpdy(away)) + 1e-6) * chipped * 0.0;
-    hollow *= 1.0 - chipped * 0.25;
+    // its lips have broken away down to the stones, here more than there
+    let lip = wide * 0.5 + (0.10 + 0.9 * wide) * smoothstep(-0.25, 0.55, wander.y + fine * 0.5 + 0.12) * smoothstep(0.02, 0.12, wide);
+    let chipped = (1.0 - smoothstep(lip, lip + 0.035 + px, away + fine * 0.05)) * smoothstep(0.02, 0.08, wide);
+    let raw = max(chipped, 1.0 - smoothstep(0.3, 1.6, torn + wander.x * 2.0 + fine));
+    if raw > 0.001 {
+        // turned about at its edges, so it never shows one
+        let q = m / vec2(15.2, 7.62) * 1.25 + 0.31;
+        let k = abs(fract(q * 0.5) * 2.0 - 1.0);
+        let way = sign(fract(q * 0.5) - 0.5);
+        let d3 = textureSampleGrad(panel_color, panel_sampler, vec2(k.x, -k.y), 3, ax * 1.25, ay * 1.25).rgb;
+        let s3 = textureSampleGrad(panel_shape, panel_sampler, vec2(k.x, -k.y), 3, ax * 1.25, ay * 1.25).rgb;
+        // the lip slopes in toward the crack
+        let into = (1.0 - smoothstep(0.0, lip + 0.02, away)) * chipped;
+        c = mix(c, vec3(0.42, 0.385, 0.335) * d3 * d3 * 2.0, raw);
+        g = mix(g, (s3.xy - 0.5) * 2.5 * way + out_of_it * (0.35 + 0.9 * into) * chipped, raw);
+        hollow = mix(hollow, s3.z * (1.0 - 0.45 * into), raw);
+        shaded = mix(shaded, smoothstep(0.2, 0.7, s3.z), raw);
+        rough = mix(rough, 0.92, raw);
+    }
+    // the edge that stands over it
+    let rim = smoothstep(0.05 + px, 0.0, abs(away + fine * 0.05 - lip)) * smoothstep(0.03, 0.10, wide);
+    g += out_of_it * rim * 0.8 * (1.0 - raw * 0.5);
     // water: dark where it soaks in, bright where it runs in sheets
     // It never runs straight: threads part and meet again round the rough of
     // the wall, and thicker waves of it roll down over them.
@@ -139,14 +180,14 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     rough = mix(rough, 0.55, foam);
     // the grime and damp that gather round a crack
     c *= 1.0 - (0.42 * exp(-away * 1.5) + 0.25 * exp(-away * 6.0)) * smoothstep(0.01, 0.10, wide);
-    // fresh concrete where the edge has come away, and the spray on it
-    let raw = 1.0 - smoothstep(0.3, 1.6, torn + wander.x * 2.0 + fine);
-    c = mix(c, vec3(0.40, 0.37, 0.32) * (0.7 + fine * 0.8), raw * 0.8);
+    // spray on what's left standing
     c *= 1.0 - 0.45 * (1.0 - smoothstep(1.0, 8.0, torn + wander.y * 5.0));
     c *= 1.0 - 0.9 * split;
-    // the crack itself
-    c *= 1.0 - 0.97 * crack;
-    hollow *= 1.0 - 0.9 * crack;
+    // the crack itself: broken walls going down into the dark
+    let down_it = saturate(1.0 - away / max(wide * 0.5, 0.01));
+    c *= 1.0 - crack * mix(0.55, 0.985, smoothstep(0.0, 0.45, down_it));
+    hollow *= 1.0 - crack * mix(0.4, 0.95, smoothstep(0.0, 0.5, down_it));
+    shaded *= 1.0 - crack * smoothstep(0.0, 0.35, down_it);
     // fresh grout, pale and smooth, squeezed out of the crack
     if grout > 0.01 {
         let bead = 1.0 - smoothstep(0.10 + wide * 0.6, 0.30 + wide * 0.8, away + wander.y * 0.12);
@@ -164,7 +205,7 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     s.albedo = c;
     s.rough = clamp(rough, 0.08, 1.0);
     s.metal = 0.0;
-    s.sun = textureSample(face_sun, face_sampler, uv).r;
+    s.sun = textureSample(face_sun, face_sampler, uv).r * mix(shaded, 1.0, max(foam, 0.15));
     let l = textureSample(face_light, face_sampler, uv);
     s.ambient = l.rgb * l.rgb * 32.0;
     s.ao = l.a;

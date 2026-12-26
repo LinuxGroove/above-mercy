@@ -76,6 +76,52 @@ def write(name, parts):
     print(name, sum(len(o) for o, _ in parts), "corners", sum(g.size // 3 for _, g in parts), "faces", round(len(raw) / 1e6), "MB", round(len(c) / 1e6, 1), "MB packed", flush=True)
 
 
+# what cars are painted, roughly as often as they are; the last is dice
+PAINTS = [
+    (0.62, 0.62, 0.60), (0.60, 0.59, 0.55), (0.36, 0.37, 0.38), (0.33, 0.33, 0.34), (0.055, 0.06, 0.065), (0.008, 0.008, 0.010),
+    (0.012, 0.012, 0.014), (0.21, 0.012, 0.012), (0.085, 0.008, 0.014), (0.012, 0.030, 0.095), (0.016, 0.065, 0.18), (0.014, 0.055, 0.038),
+    (0.34, 0.27, 0.17), (0.16, 0.13, 0.095), (0.030, 0.13, 0.13),
+]
+
+
+# the ones worth stopping for: who's in which spot, in what, and whether
+# there's metal in the paint
+SHOW = {
+    16: ("zz_camaro", (0.62, 0.34, 0.012), False), 17: ("zz_cobra", (0.007, 0.032, 0.20), True), 18: ("zz_mustang", (0.30, 0.012, 0.010), False),
+    12: ("zz_corvette", (0.44, 0.085, 0.008), True), 24: ("zz_vette69", (0.68, 0.68, 0.66), False), 23: ("zz_mustang26", (0.004, 0.10, 0.12), True),
+}
+
+
+def park(spots):
+    """Which car stands in each spot, in what paint, and its triangles there."""
+    about = pickle.load(open(SRC + "/cars.pkl", "rb"))
+    rng = np.random.default_rng(21)
+    names = [a[0] for a in about]
+    usual = sum(not n.startswith("zz_") for n in names)
+    out, was = [], []
+    for spot, (piece, M) in enumerate(spots):
+        # none like the last few along
+        k = next(k for k in rng.permutation(usual) if k not in was)
+        was = (was + [k])[-5:]
+        paint = np.array(PAINTS[int(rng.integers(len(PAINTS)))]) * rng.uniform(0.85, 1.1)
+        dice = None
+        if spot in SHOW:
+            name, paint, metal = SHOW[spot]
+            k = names.index(name)
+            # dice that car.wesl reads as clean, with or without flakes
+            dice = 0.0785 if metal else 0.002
+        name, lo, hi, v, c, kind = about[k]
+        # they were made to face down the street the way it's driven, on the right
+        east = M[1, 3] < YM
+        a = (0.0 if east else np.pi) + rng.normal(0, 0.012)
+        x, y = M[0, 3], YM + (-1 if east else 1) * (6.02 - (hi[1] - lo[1]) / 2 - abs(rng.normal(0.12, 0.08)))
+        R = np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1]])
+        at = np.array([x, y, ground(x) + 0.012])
+        c = np.where((kind == 0)[:, None], paint, c)
+        out.append({"model": int(k), "piece": piece, "at": at, "turn": a, "paint": paint, "dice": dice, "lo": lo, "hi": hi, "v": v @ R.T + at, "c": c, "R": R})
+    return out
+
+
 def _rows(j):
     return rows(j)
 
@@ -127,7 +173,7 @@ if __name__ == "__main__":
     nval = at
     said("valley", nval)
     # the town
-    objs, kinds, stand = pickle.load(open(SRC + "/town.pkl", "rb"))
+    objs, kinds, stand, spots = pickle.load(open(SRC + "/town.pkl", "rb"))
     tv = np.concatenate([o[2] for o in objs])
     tn = np.concatenate([o[3] for o in objs])
     tc = np.concatenate([o[4] for o in objs])
@@ -138,6 +184,19 @@ if __name__ == "__main__":
     tv, tn, tc, tp, flatn = tv[g], tn[g], tc[g], tp[g], (flatn / np.maximum(area, 1e-12)[:, None])[g]
     turned = L.outward([("town", 0, tv, tc)], P, np.concatenate(F))[0][2]
     flip = (turned[:, 0] != tv[:, 0]).any(1)
+    # most things were made the right way round, and only look better turned
+    # where they stand against the shop next door: those stay as they came.
+    # The rest go wall by wall
+    which = np.concatenate([np.full(len(o[2]), k) for k, o in enumerate(objs)])[g]
+    plane = np.column_stack([which, np.round(flatn * 50), np.round((flatn * tv[:, 0]).sum(1) * 50)]).astype(np.int64)
+    _, wall = np.unique(plane, axis=0, return_inverse=True)
+    wall = wall.ravel()
+    sound = np.bincount(which, area[g] * flip) < 0.4 * np.bincount(which, area[g])
+    most = np.bincount(wall, area[g] * flip) > 0.5 * np.bincount(wall, area[g])
+    wrong = (most[wall] & ~sound[which]) != flip
+    print("turned back", wrong.sum())
+    flip ^= wrong
+    turned[wrong] = turned[wrong][:, ::-1]
     # cloth is seen from both sides, so it's all left the one way round
     cloth = np.concatenate([np.full(len(o[2]), o[0] == "banner") for o in objs])[g]
     flip &= ~cloth
@@ -147,6 +206,12 @@ if __name__ == "__main__":
     tn[flip] = tn[flip][:, ::-1]
     # each corner's own facing, the right way out
     tn *= np.sign((tn * flatn[:, None]).sum(2, keepdims=True) + 1e-9)
+    # plain boxes came rounded off at their corners: flat walls are flat
+    bent = np.zeros(wall.max() + 1)
+    np.maximum.at(bent, wall, (1 - (tn * flatn[:, None]).sum(2)).max(1))
+    square = bent[wall] > 0.29
+    print("made flat", square.sum())
+    tn[square] = flatn[square][:, None]
     v, n = tv.reshape(-1, 3), tn.reshape(-1, 3)
     key = np.concatenate([np.round(v * 250), np.round(n * 40), np.repeat(np.round(tc * 200), 3, 0), np.repeat(tp, 3)[:, None]], 1).astype(np.int32)
     key = np.ascontiguousarray(key).view(np.dtype((np.void, key.dtype.itemsize * key.shape[1]))).ravel()
@@ -168,8 +233,16 @@ if __name__ == "__main__":
         TUV.append(t["l"])
         TF.append(f + at)
         at += len(t["p"])
+    parked = park(spots)
+    for c in parked:
+        v, col = c["v"].reshape(-1, 3), np.repeat(c["c"], 3, 0)
+        TP.append(v)
+        TC.append(col)
+        TUV.append(np.zeros((len(v), 4)))
+        TF.append(np.arange(len(v)).reshape(-1, 3) + at)
+        at += len(v)
     TP, TF, TC, TUV = [np.concatenate(q) for q in (TP, TF, TC, TUV)]
-    said("trees", len(TP), len(TF))
+    said("trees and cars", len(TP), len(TF))
     # everything the rays can hit; the canyon last, so its light can be put
     # straight in
     own = nval + ntown
@@ -216,13 +289,15 @@ if __name__ == "__main__":
     # corners buried in the building next door take the light of the ones
     # beside them, or the wall goes dark in teeth along the join
     lit = np.concatenate([I, AO[:, None], BN], 1).astype(np.float64)
+    long = np.linalg.norm(np.ptp(P[inv + nval], axis=1), axis=1) > 2.0
     for _ in range(3):
         dark = lit[:, 3] < 0.006
+        level = lit[:, :3].mean(1)
         s, k = np.zeros((own, 7)), np.zeros(own)
         for q in range(3):
             for o in ((q + 1) % 3, (q + 2) % 3):
                 a, b = inv[:, q] + nval, inv[:, o] + nval
-                g = dark[a] & (lit[b, 3] > 0.02)
+                g = dark[a] & (lit[b, 3] > 0.02) | (level[a] < 0.12) & (level[b] > 0.6) & long
                 np.add.at(s, a[g], lit[b[g]])
                 np.add.at(k, a[g], 1)
         g = k > 0
@@ -287,13 +362,40 @@ if __name__ == "__main__":
             c = M[:3, 0]
             z = np.linalg.norm(c)
             f.write(struct.pack("<I8f", i, M[0, 3], M[2, 3], -M[1, 3], np.arctan2(c[1], c[0]), z, *s))
+    # the cars: where each stands and the light on each of its six sides
+    faces = np.array([[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0], [0, 1, 0]], float)  # as the game has its axes
+    with open(OUT + "/cars.bin", "wb") as f:
+        f.write(struct.pack("<I", len(parked)))
+        for c in parked:
+            half = (c["hi"] - c["lo"]) / 2
+            f.write(struct.pack("<2I8f", c["model"], c["piece"], c["at"][0], c["at"][2], -c["at"][1], c["turn"], *c["paint"], (rng.random(), c["dice"])[c["dice"] is not None]))
+            for n in faces:
+                n = c["R"] @ n
+                a = c["R"].T @ n
+                spots_ = []
+                for _ in range(6):
+                    p = (c["lo"] + c["hi"]) / 2 + half * (a + (1 - np.abs(a)) * rng.uniform(-0.7, 0.7, 3)) + a * 0.12
+                    p[2] = max(p[2], 0.05)
+                    spots_.append(c["at"] + c["R"] @ p)
+                got = np.zeros(3)
+                o = np.repeat(np.array(spots_), 64, 0)
+                d = rng.normal(0, 1, (len(o), 3))
+                d = d / np.linalg.norm(d, axis=1, keepdims=True) + n * 1.001
+                d /= np.linalg.norm(d, axis=1, keepdims=True)
+                g, hu, hv = L.cast(o, d)
+                got = np.zeros((len(o), 3))
+                got[g < 0] = L.sky(d[g < 0])
+                h = g >= 0
+                w = F3[g[h]]
+                got[h] = RAD[w[:, 0]] * (1 - hu[h] - hv[h])[:, None] + RAD[w[:, 1]] * hu[h][:, None] + RAD[w[:, 2]] * hv[h][:, None]
+                f.write(struct.pack("<3f", *(got.mean(0) * np.pi)))
     # what each piece is and where, for the water to take
     sorts = {"ground": 0, "shop": 1, "house": 2, "vehicles": 3, "street": 4, "landmark": 5}
     with open(OUT + "/pieces.bin", "wb") as f:
         f.write(struct.pack("<I", len(kinds)))
         for k, s in enumerate(kinds):
-            g = tp == k
-            lo, hi = tv[g].min(0), tv[g].max(0)
+            g = tv[tp == k] if s != "vehicles" else next(c["v"] for c in parked if c["piece"] == k).reshape(-1, 3)
+            lo, hi = g.min(0), g.max(0)
             f.write(struct.pack("<I6f", sorts[s], lo[0], lo[2], -hi[1], hi[0], hi[2], -lo[1]))
     said("packed")
     # the air over the valley carries on from the canyon's (maps.py), with the

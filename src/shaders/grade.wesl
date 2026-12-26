@@ -3,7 +3,7 @@
 struct Grade {
     // red, green and blue gains with the exposure in them, and grain
     gain: vec4<f32>,
-    // vignette, time, aspect, unused
+    // vignette, time, aspect, and how many stops more light it lets in
     look: vec4<f32>,
 };
 @group(0) @binding(0) var screen: texture_2d<f32>;
@@ -30,7 +30,9 @@ fn fragment(i: In) -> @location(0) vec4<f32> {
     var c = textureSampleLevel(screen, smp, i.uv, 0.0).rgb;
     let q = (i.uv * 2.0 - 1.0) * vec2(1.0, 1.0 / g.look.z);
     let r = smoothstep(0.45, 1.2, length(q));
-    c = max(c * g.gain.rgb * (1.0 - g.look.x * r), vec3(0.0));
+    // a little cooler with it: there's more sky in that light than sun
+    let open = exp2(g.look.w) * mix(vec3(1.0), vec3(0.965, 1.0, 1.05), saturate(g.look.w));
+    c = max(c * open * g.gain.rgb * (1.0 - g.look.x * r), vec3(0.0));
     let n = 48.0;
     let s = (log2(max(c, vec3(1e-9)) / 0.18) + 12.0) / 20.0;
     var o = textureSampleLevel(cube, smp, saturate(s) * (n - 1.0) / n + 0.5 / n, 0.0).rgb;

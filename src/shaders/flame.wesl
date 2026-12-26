@@ -1,10 +1,12 @@
 // What comes out of things in a line: the engines' exhaust with its shock
-// diamonds, and the stream from the grout lance.
+// diamonds, the stream from the grout lance, puffs from the side jets, and
+// vapor off the fins.
 import bevy_pbr::render::mesh_view_bindings::view;
 import bevy_pbr::render::mesh_functions::get_world_from_local;
 
 @group(3) @binding(0) var<uniform> env: Env;
-// how hard it burns, the kind (0 flame, 1 grout), its own number, how long
+// how hard it burns, the kind (0 flame, 1 grout, 2 puff, 3 vapor), its own
+// number, and how long, or for a flame how cold it burns
 @group(3) @binding(1) var<uniform> how: vec4<f32>;
 
 struct In {
@@ -35,6 +37,21 @@ fn vertex(v: In) -> Out {
 fn fragment(i: Out) -> @location(0) vec4<f32> {
     let t = env.sun.w;
     let l = i.q.y;
+    if how.y > 2.5 {
+        // a thread of water squeezed out of the air, gone in a few metres
+        let x = i.q.x / (0.18 + 0.5 * l) + 0.5 * noise2(vec2(l * 5.0 - t * 9.0, how.z)).x * l;
+        let thin = 0.7 + 0.5 * noise2(vec2(l * 16.0 - t * 40.0, how.z + 4.0)).x;
+        let a = exp(-x * x * 3.0) * smoothstep(0.0, 0.03, l) * (1.0 - l) * (1.0 - l) * saturate(thin) * 0.42 * how.x * (1.0 - smoothstep(0.75, 1.0, abs(i.q.x)));
+        return vec4(vec3(0.95, 0.98, 1.05) * 3.4 * a, a);
+    }
+    if how.y > 1.5 {
+        // cold gas: a hard white needle that opens into a ragged puff
+        let n = noise2(vec2(i.q.x * 2.2 + how.z, l * 3.5 - t * 17.0)).x;
+        let f = noise2(vec2(i.q.x * 6.0 - how.z, l * 11.0 - t * 34.0)).x;
+        let x = i.q.x / (0.06 + 0.62 * l) + 0.45 * n * l;
+        let a = saturate(exp(-x * x * 2.6) * (0.85 + 0.9 * n + 0.6 * f) * mix(1.0, 0.45, l)) * smoothstep(0.0, 0.02, l) * pow(1.0 - l, 1.3) * saturate(how.x * 1.6) * (1.0 - smoothstep(0.8, 1.0, abs(i.q.x)));
+        return vec4(vec3(0.97, 0.99, 1.03) * (3.4 + 0.9 * f) * a, a);
+    }
     if how.y > 0.5 {
         // thick wet grout: a rope that frays into clots, and bursts where it hits
         let m = l * how.w;
@@ -67,7 +84,12 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     let cone = fract(d + 0.5);
     let gem = smoothstep(0.0, 0.75, cone) * (1.0 - smoothstep(0.86, 1.0, cone)) * exp(-pow(i.q.x / (0.05 + 0.17 * (1.0 - cone)), 2.0)) * exp(-l * 4.5);
     var c = vec3(0.10, 0.22, 1.0) * body * fray * 3.2 + vec3(0.42, 0.52, 1.0) * core * fray * 5.0 + vec3(1.0, 0.80, 0.70) * gem * 26.0 + vec3(0.06, 0.12, 0.5) * halo * 0.5;
+    // lighting, and with the afterburner, it burns rich and orange
+    let rich = fray * (0.7 + 0.8 * noise2(vec2(i.q.x * 3.0 - how.z, l * 6.0 - t * 38.0)).x);
+    c = mix(c, mix(vec3(1.0, 0.30, 0.05), vec3(0.85, 0.16, 0.025), smoothstep(0.15, 0.8, l)) * (body * 7.0 + core * 5.0) * rich * rich + vec3(1.0, 0.75, 0.5) * gem * 14.0, how.w * smoothstep(0.03, 0.5, l + 0.3 * how.w));
     // a little orange where it leaves the hot metal
     c += vec3(1.0, 0.36, 0.09) * body * exp(-l * 40.0) * 5.0;
-    return vec4(c * fade * flick * how.x * smoothstep(0.0, 0.03, l + 0.012 - 0.03 * i.q.x * i.q.x), 0.0);
+    // flat out it's thick enough to hide what's behind it
+    let thick = saturate(how.x - 1.0) * fade * body * fray * rich * mix(0.5, 1.0, how.w);
+    return vec4(c * fade * flick * how.x * (1.0 + 1.6 * saturate(how.x - 1.0)) * smoothstep(0.0, 0.03, l + 0.012 - 0.03 * i.q.x * i.q.x), thick);
 }

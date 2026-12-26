@@ -101,7 +101,7 @@ fn build(mut commands: Commands, fonts: Res<Fonts>) {
     ));
     commands.spawn((
         Flying,
-        Node { position_type: PositionType::Absolute, width: percent(100), top: percent(38), justify_content: JustifyContent::Center, ..default() },
+        Node { position_type: PositionType::Absolute, width: percent(100), bottom: percent(12), justify_content: JustifyContent::Center, ..default() },
         children![(Says::End, text("", &fonts.bold, 5.0, white), TextLayout::justify(Justify::Center))],
     ));
 }

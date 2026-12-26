@@ -102,6 +102,21 @@ pub fn meshes(name: &str) -> Vec<Mesh> {
         .collect()
 }
 
+/// Two-byte numbers packed as how much each differs from the one before it in
+/// its row, all the low bytes first.
+pub fn from_steps(packed: &[u8], row: usize) -> Vec<u8> {
+    let (low, high) = packed.split_at(packed.len() / 2);
+    let mut out = Vec::with_capacity(packed.len());
+    for (l, h) in low.chunks_exact(row).zip(high.chunks_exact(row)) {
+        let mut v = 0u16;
+        for (l, h) in l.iter().zip(h) {
+            v = v.wrapping_add(u16::from_le_bytes([*l, *h]));
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    out
+}
+
 pub fn sampler(u: ImageAddressMode, v: ImageAddressMode, aniso: u16) -> ImageSampler {
     ImageSampler::Descriptor(ImageSamplerDescriptor {
         address_mode_u: u,
@@ -200,12 +215,37 @@ pub fn scans(size: u32) -> (Image, Image) {
         jobs.into_iter().map(|j| j.join().unwrap()).collect()
     });
     let m = layers[0].2;
-    let stack = |pick: fn(&(Vec<u8>, Vec<u8>, u32)) -> &Vec<u8>| {
-        let mut im = raw(layers.iter().flat_map(|l| pick(l).iter().copied()).collect(), size, size, 1, TextureFormat::Rgba8Unorm, m);
-        im.texture_descriptor.size.depth_or_array_layers = layers.len() as u32;
-        im.texture_view_descriptor = Some(TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..default() });
-        im.sampler = sampler(ImageAddressMode::Repeat, ImageAddressMode::Repeat, 8);
-        im
-    };
-    (stack(|l| &l.0), stack(|l| &l.1))
+    let of = |pick: fn(&(Vec<u8>, Vec<u8>, u32)) -> &Vec<u8>| stack(layers.iter().map(pick), size, size, m, 8);
+    (of(|l| &l.0), of(|l| &l.1))
+}
+
+/// Pictures of one size as the layers of one.
+fn stack<'a>(layers: impl ExactSizeIterator<Item = &'a Vec<u8>>, w: u32, h: u32, mips: u32, aniso: u16) -> Image {
+    let n = layers.len() as u32;
+    let mut im = raw(layers.flatten().copied().collect(), w, h, 1, TextureFormat::Rgba8Unorm, mips);
+    im.texture_descriptor.size.depth_or_array_layers = n;
+    im.texture_view_descriptor = Some(TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..default() });
+    im.sampler = sampler(ImageAddressMode::Repeat, ImageAddressMode::Repeat, aniso);
+    im
+}
+
+/// The dam's concrete close up (tools/bake/concrete.py): three panels and
+/// the wall broken open, twice as wide as tall, as their colour and shape.
+pub fn panels(high: u32) -> (Image, Image) {
+    let mut both = ["col", "shape"].map(|what| {
+        let layers: Vec<(Vec<u8>, u32)> = std::thread::scope(|s| {
+            let jobs: Vec<_> = (0..4)
+                .map(|k| {
+                    s.spawn(move || {
+                        let im = picture(&format!("bake/panel{k}_{what}.jpg"));
+                        let im = if im.height() == high { im } else { im.resize_exact(high * 2, high, image::imageops::FilterType::Triangle) };
+                        mips(im.to_rgba8().into_raw(), high as usize * 2, high as usize, false)
+                    })
+                })
+                .collect();
+            jobs.into_iter().map(|j| j.join().unwrap()).collect()
+        });
+        Some(stack(layers.iter().map(|l| &l.0), high * 2, high, layers[0].1, 16))
+    });
+    (both[0].take().unwrap(), both[1].take().unwrap())
 }

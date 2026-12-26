@@ -7,6 +7,7 @@
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
+use bevy::image::ImageAddressMode;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::mesh::{Indices, MeshVertexAttribute, MeshVertexBufferLayoutRef, PrimitiveTopology, VertexFormat};
 use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
@@ -169,7 +170,7 @@ struct RubbleMaterial {
 }
 
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
-struct TorrentMaterial {
+pub struct TorrentMaterial {
     #[uniform(0)]
     env: Env,
     #[texture(1)]
@@ -180,6 +181,9 @@ struct TorrentMaterial {
     sun: Handle<Image>,
     #[texture(4, dimension = "3d")]
     light: Handle<Image>,
+    #[texture(6)]
+    #[sampler(7)]
+    foam: Handle<Image>,
 }
 
 fn only(d: &mut RenderPipelineDescriptor, layout: &MeshVertexBufferLayoutRef, with: &[MeshVertexAttribute]) -> Result<(), SpecializedMeshPipelineError> {
@@ -192,6 +196,9 @@ fn only(d: &mut RenderPipelineDescriptor, layout: &MeshVertexBufferLayoutRef, wi
 }
 
 impl Material for RubbleMaterial {
+    fn enable_prepass() -> bool {
+        false
+    }
     fn vertex_shader() -> ShaderRef {
         RUBBLE.into()
     }
@@ -213,10 +220,22 @@ impl Material for TorrentMaterial {
     fn fragment_shader() -> ShaderRef {
         TORRENT.into()
     }
+    /// The front hides most of the canyon once it's in the town, and a good
+    /// deal of itself, so its depth is laid down first too.
+    fn prepass_vertex_shader() -> ShaderRef {
+        TORRENT.into()
+    }
     fn enable_shadows() -> bool {
         false
     }
     fn specialize(_: &MaterialPipeline, d: &mut RenderPipelineDescriptor, layout: &MeshVertexBufferLayoutRef, _: MaterialPipelineKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
+        if d.label.as_ref().is_some_and(|l| l.contains("prepass")) {
+            d.vertex.entry_point = Some("depth".into());
+            d.primitive.cull_mode = None;
+            d.vertex.buffers = vec![layout.0.get_layout(&[Mesh::ATTRIBUTE_POSITION.at_shader_location(0)])?];
+            return Ok(());
+        }
+        d.vertex.entry_point = Some("vertex".into());
         only(d, layout, &[Mesh::ATTRIBUTE_POSITION])
     }
 }
@@ -332,12 +351,19 @@ fn section() -> Mesh {
 }
 
 fn sheet(nx: u32, ny: u32, at: impl Fn(f32, f32) -> [f32; 3]) -> Mesh {
+    // narrow strips, so a corner is still at hand when its neighbours want it:
+    // working each of them out is most of what the water costs
+    const STRIP: u32 = 10;
     let mut p = vec![];
     let mut index = vec![];
     for y in 0..=ny {
         for x in 0..=nx {
             p.push(at(x as f32 / nx as f32, y as f32 / ny as f32));
-            if x < nx && y < ny {
+        }
+    }
+    for left in (0..nx).step_by(STRIP as usize) {
+        for y in 0..ny {
+            for x in left..(left + STRIP).min(nx) {
                 let a = y * (nx + 1) + x;
                 index.extend([a, a + 1, a + nx + 1, a + 1, a + nx + 2, a + nx + 1]);
             }
@@ -357,6 +383,14 @@ struct Parts {
 #[derive(Component)]
 struct Waits;
 
+/// The fall and the canyon's floor, fine and coarse: from down in the town the
+/// fine ones are closer together than the picture's own dots.
+#[derive(Component)]
+struct Sizes([Handle<Mesh>; 2]);
+
+/// How far down the valley the coarse ones do.
+const TOWNWARD: f32 = 620.0;
+
 pub fn plugin(app: &mut App) {
     app.add_plugins((MaterialPlugin::<RubbleMaterial>::default(), MaterialPlugin::<TorrentMaterial>::default())).init_resource::<Breach>();
     {
@@ -364,26 +398,40 @@ pub fn plugin(app: &mut App) {
         let _ = shaders.insert(&RUBBLE, shader("rubble.wesl", include_str!("shaders/rubble.wesl")));
         let _ = shaders.insert(&TORRENT, shader_with("torrent.wesl", include_str!("shaders/torrent.wesl"), &[("flood.wesl", FLOOD)]));
     }
-    app.add_systems(Startup, build).add_systems(Update, watch);
+    app.add_systems(Startup, build).add_systems(Update, (watch, sizes));
 }
 
-fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut rubble: ResMut<Assets<RubbleMaterial>>, mut torrent: ResMut<Assets<TorrentMaterial>>, maps: Res<Maps>, env: Res<Env>) {
+fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut rubble: ResMut<Assets<RubbleMaterial>>, mut torrent: ResMut<Assets<TorrentMaterial>>, mut images: ResMut<Assets<Image>>, maps: Res<Maps>, env: Res<Env>) {
     let (sky, sun, light) = (maps.sky.clone(), maps.air_sun.clone(), maps.air_light.clone());
     let r = rubble.add(RubbleMaterial { env: *env, sky: sky.clone(), scan_color: maps.scan_color.clone(), scan_shape: maps.scan_shape.clone(), sun: sun.clone(), light: light.clone(), wall: maps.wall.clone(), wall_light: maps.wall_light.clone() });
-    let t = torrent.add(TorrentMaterial { env: *env, sky, sun, light });
+    // froth, from tools/bake/foam.py
+    const FOAM: usize = 1024;
+    let (froth, n) = load::mips(load::bytes("bake/foam.rgba8"), FOAM, FOAM, false);
+    let mut foam = load::raw(froth, FOAM as u32, FOAM as u32, 1, TextureFormat::Rgba8Unorm, n);
+    foam.sampler = load::sampler(ImageAddressMode::Repeat, ImageAddressMode::Repeat, 8);
+    let t = torrent.add(TorrentMaterial { env: *env, sky, sun, light, foam: images.add(foam) });
     let still = || (NoFrustumCulling, NotShadowCaster, NotShadowReceiver, Waits, Visibility::Inherited);
     for m in [blocks(), section()] {
         commands.spawn((Mesh3d(meshes.add(m)), MeshMaterial3d(r.clone()), still()));
     }
-    let fall = sheet(260, 380, |x, y| [-47.5 + 113.5 * x, -0.1 + 6.5 * y, 0.0]);
-    let floor = sheet(400, 220, |x, y| [40.0 + 430.0 * x, -130.0 + 260.0 * y, 1.0]);
+    let fall = |k: u32| sheet(260 / k, 380 / k, |x, y| [-47.5 + 113.5 * x, -0.1 + 6.5 * y, 0.0]);
+    let floor = |k: u32| sheet(400 / k, 220 / k, |x, y| [40.0 + 430.0 * x, -130.0 + 260.0 * y, 1.0]);
+    for sizes in [[fall(1), fall(2)], [floor(1), floor(2)]] {
+        let sizes = sizes.map(|m| meshes.add(m));
+        commands.spawn((Mesh3d(sizes[0].clone()), Sizes(sizes), MeshMaterial3d(t.clone()), still()));
+    }
     // the front: fine at its foot and over its crest, coarser back up the valley
     let long = |f: f32| if f < 0.55 { f / 0.55 * 58.0 } else if f < 0.80 { 58.0 + (f - 0.55) / 0.25 * 66.0 } else { 124.0 * (640.0f32 / 124.0).powf((f - 0.80) / 0.20) };
     let front = if crate::PHONE { sheet(420, 150, |x, y| [-300.0 + 600.0 * x, long(y), 2.0]) } else { sheet(1050, 300, |x, y| [-300.0 + 600.0 * x, long(y), 2.0]) };
-    for m in [fall, floor, front] {
-        commands.spawn((Mesh3d(meshes.add(m)), MeshMaterial3d(t.clone()), still()));
-    }
+    commands.spawn((Mesh3d(meshes.add(front)), MeshMaterial3d(t.clone()), still()));
     commands.insert_resource(Parts { rubble: r, torrent: t });
+}
+
+fn sizes(cam: Query<&Transform, With<Camera3d>>, mut sheets: Query<(&mut Mesh3d, &Sizes)>) {
+    let Some(cam) = cam.iter().next() else { return };
+    for (mut mesh, Sizes(sizes)) in &mut sheets {
+        mesh.set_if_neq(Mesh3d(sizes[(cam.translation.x > TOWNWARD) as usize].clone()));
+    }
 }
 
 /// Runs the break on once the wall has nothing left.

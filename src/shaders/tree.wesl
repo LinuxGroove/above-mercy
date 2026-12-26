@@ -49,7 +49,7 @@ fn vertex(v: In) -> Out {
     if env.broke.x > 20.0 {
         // torn up by the roots
         let c = foot + vec3(0.0, 3.5, 0.0);
-        let to = carried(p, n, c, v.instance * 31u + 9001u, 1.5);
+        let to = carried(p, n, c, u32(m[3].x * 8.0) * 31u + u32((m[3].z + 2000.0) * 8.0), 1.5);
         p = to.p;
         n = to.n;
         o.stood.w = to.gone;

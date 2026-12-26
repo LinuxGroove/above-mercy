@@ -67,6 +67,8 @@ pub struct Maps {
     pub going: Handle<Image>,
 }
 
+/// Photo scans laid on from three sides.
+pub const SCAN: &str = include_str!("shaders/scan.wesl");
 const COMMON: &str = include_str!("shaders/common.wesl");
 
 /// A shader with the shared part put in after its imports. Reads the source
@@ -104,6 +106,9 @@ pub struct RockMaterial {
 }
 
 impl Material for RockMaterial {
+    fn enable_prepass() -> bool {
+        false
+    }
     fn vertex_shader() -> ShaderRef {
         ROCK.into()
     }
@@ -138,7 +143,7 @@ pub struct Looks {
 pub fn plugin(app: &mut App) {
     app.init_resource::<Env>().add_plugins(MaterialPlugin::<RockMaterial>::default());
     let mut shaders = app.world_mut().resource_mut::<Assets<Shader>>();
-    let _ = shaders.insert(&ROCK, shader("rock.wesl", include_str!("shaders/rock.wesl")));
+    let _ = shaders.insert(&ROCK, shader_with("rock.wesl", include_str!("shaders/rock.wesl"), &[("scan.wesl", SCAN)]));
     app.add_systems(PreStartup, maps).add_systems(Startup, canyon).add_systems(PostUpdate, tell);
 }
 

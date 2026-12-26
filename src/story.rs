@@ -14,6 +14,8 @@ use crate::smooth::Cut;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Scene {
     /// Over Mercy, before anything happens.
+    /// Main Street on an ordinary morning, past the parked cars.
+    Morning,
     Opening,
     Flying,
     /// The dam is going, with the pilot still flying.
@@ -51,6 +53,7 @@ impl Scene {
     fn shot(self) -> Option<Shot> {
         let v = Vec3::new;
         Some(match self {
+            Scene::Morning => Shot { eye: [v(1207.0, 95.3, -4.15), v(1201.0, 95.9, -4.0)], to: [v(1190.0, 91.4, -4.7), v(1183.0, 91.9, -4.5)], lens: 30.0, long: 6.0 },
             Scene::Opening => Shot { eye: [v(1290.0, 128.0, 34.0), v(1258.0, 120.0, 30.0)], to: [v(900.0, 66.0, 34.0), v(880.0, 60.0, 38.0)], lens: 28.0, long: 8.0 },
             Scene::Street => Shot { eye: [v(1165.0, 97.5, 3.4), v(1156.0, 97.2, 3.9)], to: [v(1000.0, 95.5, 12.0), v(1000.0, 95.5, 14.0)], lens: 27.0, long: 8.0 },
             Scene::Shops => Shot { eye: [v(1182.0, 100.0, 22.0), v(1204.0, 106.0, 40.0)], to: [v(1010.0, 86.0, 22.0), v(1050.0, 88.0, 14.0)], lens: 25.0, long: 7.0 },
@@ -97,7 +100,7 @@ struct Go(Hands);
 pub struct Flying;
 
 pub fn plugin(app: &mut App, start: Option<(Scene, f32)>, seed: u64) {
-    let (scene, t) = start.unwrap_or((Scene::Opening, 0.0));
+    let (scene, t) = start.unwrap_or((Scene::Morning, 0.0));
     app.insert_resource(Story { scene, t, next: None, dark: if start.is_some() { 0.0 } else { 1.0 }, seed, seen: false })
         .add_systems(Startup, build)
         .add_systems(Update, (tell.after(pilot::fly).before(pilot::wear), show).chain());
@@ -106,7 +109,7 @@ pub fn plugin(app: &mut App, start: Option<(Scene, f32)>, seed: u64) {
 /// A scene by its name, and how far into it, for `--scene=street:3`.
 pub fn named(s: &str) -> Option<(Scene, f32)> {
     let (name, t) = s.split_once(':').unwrap_or((s, "0"));
-    let scene = [("opening", Scene::Opening), ("flying", Scene::Flying), ("street", Scene::Street), ("shops", Scene::Shops), ("end", Scene::End)].into_iter().find(|n| n.0 == name)?.1;
+    let scene = [("morning", Scene::Morning), ("opening", Scene::Opening), ("flying", Scene::Flying), ("street", Scene::Street), ("shops", Scene::Shops), ("end", Scene::End)].into_iter().find(|n| n.0 == name)?.1;
     Some((scene, t.parse().ok()?))
 }
 
@@ -171,6 +174,7 @@ fn tell(
     }
     let (scene, t) = (story.scene, story.t);
     let next = match scene {
+        Scene::Morning if on || t > 6.0 - FADE => Some(Scene::Opening),
         Scene::Opening if on || t > 8.0 => Some(Scene::Flying),
         Scene::Flying if wall.over() => {
             // no need to go dark: it's all one flight
@@ -266,5 +270,61 @@ fn show(
         if n.display != d {
             n.display = d;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_whole_game_and_another() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(33)))
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .add_message::<bevy::input::touch::TouchInput>()
+            .init_resource::<Paused>()
+            .init_resource::<Cut>()
+            .init_resource::<Breach>()
+            .insert_resource(Wall::new(3))
+            .insert_resource(Pilot::new(START.0, START.1))
+            .insert_resource(Story { scene: Scene::Morning, t: 0.0, next: None, dark: 1.0, seed: 3, seen: false })
+            .add_systems(Update, tell);
+        let run = |app: &mut App, until: Scene| {
+            let mut t = 0.0;
+            while app.world().resource::<Story>().scene != until {
+                app.update();
+                // as `watch` does
+                if let Some(s) = &mut app.world_mut().resource_mut::<Breach>().since {
+                    *s += 0.033;
+                }
+                t += 0.033;
+                assert!(t < 60.0, "never got to {until:?}");
+            }
+            t
+        };
+        assert!(run(&mut app, Scene::Opening) > 5.0);
+        assert!(run(&mut app, Scene::Flying) > 5.0);
+        assert!(!app.world().resource::<Pilot>().away);
+        app.world_mut().resource_mut::<Wall>().strength = 0.0;
+        app.world_mut().resource_mut::<Wall>().time = 61.0;
+        app.world_mut().insert_resource(Breach { since: Some(0.0), side: 1.0 });
+        assert!(run(&mut app, Scene::Street) > GOING);
+        // it never goes back in time
+        let jump = app.world().resource::<Breach>().since.unwrap();
+        assert!((25.0..26.5).contains(&jump));
+        run(&mut app, Scene::Shops);
+        run(&mut app, Scene::End);
+        for _ in 0..90 {
+            app.update();
+        }
+        assert_eq!(app.world().resource::<Story>().scene, Scene::End, "it waits to be asked");
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Space);
+        run(&mut app, Scene::Flying);
+        let wall = app.world().resource::<Wall>();
+        assert!(wall.strength == 100.0 && wall.time == 0.0 && wall.cracks.is_empty());
+        assert!(app.world().resource::<Breach>().since.is_none() && !app.world().resource::<Pilot>().away);
     }
 }

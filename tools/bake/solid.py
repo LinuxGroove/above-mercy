@@ -11,8 +11,10 @@ import zstandard
 from scipy.ndimage import distance_transform_edt as edt
 from scipy.spatial import cKDTree
 
-SRC, OUT = sys.argv[1], sys.argv[2]
+SRC, OUT, CLIFFS = sys.argv[1:4]
+sys.argv = sys.argv[:3]  # what town_light reads
 import town_light as T
+from cliffs_scan import load
 from rock import chunk
 
 t0 = time.time()
@@ -43,8 +45,12 @@ for x in range(T.VALLEY[0], T.VALLEY[1], 192):
         c = chunk(hill, x, y, 192, 2.4)
         if c is not None:
             tris.append(c[0][c[2]])
-objs, _, _ = pickle.load(open(SRC + "/town.pkl", "rb"))
-tris += [o[2] for o in objs]
+objs, _, _, spots_ = pickle.load(open(SRC + "/town.pkl", "rb"))
+placed = pickle.load(open(SRC + "/cliffs.pkl", "rb"))
+scans = {k: load(CLIFFS, k)[2] for k in {c["name"] for c in placed}}
+# (the sides they have inside the wall are in the way of nothing)
+tris += [(m["p"] * c["size"] @ c["R"].T + c["at"])[m["f"][~m["end"][m["f"]].any(1)]] for c in placed for m in [scans[c["name"]]]]
+tris += [o[2] for o in objs] + [c["v"] for c in T.park(spots_)]
 tris = np.concatenate(tris).astype(np.float32)
 print(len(tris), "triangles", round(time.time() - t0), flush=True)
 rng = np.random.default_rng(2)

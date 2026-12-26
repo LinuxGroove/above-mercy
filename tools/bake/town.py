@@ -68,6 +68,8 @@ def whole(sort, make):
 
 T.shop = whole("shop", T.shop)
 trees = []
+# the game has its own cars too (cars.py): which piece each is, and where
+cars = []
 plain_put = T.put
 
 
@@ -80,6 +82,10 @@ def put(M, *a, **k):
     sort = "house" if M.name.startswith("house") else M.name.split("/")[0]
     if sort in ("house", "vehicles", "street", "landmark"):
         kinds.append(sort)
+        if sort == "vehicles":
+            cars.append((len(kinds) - 1, np.array(o.matrix_world)))
+            bpy.data.objects.remove(o)
+            return None
         piece[o.name_full] = len(kinds) - 1
     return o
 
@@ -187,10 +193,10 @@ for o in bpy.data.objects:
     v, nr, C = [np.concatenate(q) for q in zip(*parts)]
     out.append((base, piece.get(o.name_full, 0), v.astype(np.float32), nr.astype(np.float32), C))
     e.to_mesh_clear()
-pickle.dump((out, kinds, trees), open(sys.argv[1], "wb"), 4)
+pickle.dump((out, kinds, trees, cars), open(sys.argv[1], "wb"), 4)
 from collections import Counter
 
 c = Counter()
 for b, _, v, _, _ in out:
     c[b] += len(v)
-print(c, sum(c.values()), "triangles", Counter(kinds), len(trees), "trees")
+print(c, sum(c.values()), "triangles", Counter(kinds), len(trees), "trees", len(cars), "cars")

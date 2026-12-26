@@ -2,12 +2,15 @@
 
 mod air;
 mod breach;
+mod cars;
+mod cliffs;
 mod cracks;
 mod film;
 mod hints;
 mod hud;
 mod load;
 mod look;
+mod pack;
 mod pause;
 mod pilot;
 mod smooth;
@@ -159,13 +162,29 @@ pub fn run() {
         .insert_resource(wall)
         .insert_resource(if asked.shot.is_some() && film.is_none() {
             let v = asked.view;
-            pilot::Pilot::posed(turned(v[0], v[1], v[2]), turned(v[3], v[4], v[5]))
+            let mut p = pilot::Pilot::posed(turned(v[0], v[1], v[2]), turned(v[3], v[4], v[5]));
+            // what the pack thinks it's doing: pushed right, up, ahead, how
+            // fast ahead, turning, afterburners, and seconds since it started
+            if let Some(f) = opt("flying") {
+                let f: Vec<f32> = f.split(',').map(|n| n.parse().expect("--flying=right,up,ahead,speed,turning,boost,on")).collect();
+                p.pretend = Some(pack::Feel { push: Vec3::new(f[0], f[1], f[2]), speed: Vec3::Z * f[3], turning: f[4], thrust: 0.55 + 0.35 * (f[1].max(0.0) + f[2].abs()) / 20.0, held: f[5] });
+                let feel = p.pretend.unwrap();
+                for _ in 0..240 {
+                    p.pack.burning(f[5] > 0.5, 1.0 / 60.0);
+                    p.pack.step(feel, 1.0 / 60.0);
+                }
+                p.pack.on = f[6];
+                p.thrust = feel.thrust;
+                // close by, in the middle of the picture
+                p.at = turned(v[0], v[1], v[2]) + (turned(v[3], v[4], v[5]) - turned(v[0], v[1], v[2])).normalize() * 3.0;
+            }
+            p
         } else {
             if film.is_some() { pilot::Pilot::new(Vec3::new(342.0, 262.0, 76.0), Vec2::new(1.33, -0.3)) } else { pilot::Pilot::new(Vec3::new(150.0, 160.0, 20.0), Vec2::new(1.4, -0.1)) }
         })
         .insert_resource(asked)
         .add_plugins(plugins)
-        .add_plugins((look::plugin, surfaces::plugin, breach::plugin, air::plugin, water::plugin, pilot::plugin, smooth::plugin, town::plugin))
+        .add_plugins((look::plugin, surfaces::plugin, breach::plugin, air::plugin, water::plugin, pilot::plugin, smooth::plugin, town::plugin, cars::plugin, cliffs::plugin))
         .add_systems(Startup, camera)
         .add_systems(Update, shot.run_if(|a: Res<Asked>, f: Option<Res<film::Film>>| a.shot.is_some() && f.is_none()))
         .add_systems(Update, film::roll.run_if(resource_exists::<film::Film>));
@@ -177,6 +196,22 @@ pub fn run() {
     }
     if bench.is_some() {
         app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin).add_systems(Update, time_it);
+    }
+    // to find out what costs what: --without=town,trees,cars,cliffs,rock,flood
+    if let Some(names) = opt("without") {
+        let without = |n: &str| names.split(',').any(|m| m == n);
+        let on = |yes: bool| move || yes;
+        app.add_systems(
+            Update,
+            (
+                leave_out::<town::TownMaterial>.run_if(on(without("town"))),
+                leave_out::<town::TreeMaterial>.run_if(on(without("trees"))),
+                leave_out::<cars::CarMaterial>.run_if(on(without("cars"))),
+                leave_out::<cliffs::CliffMaterial>.run_if(on(without("cliffs"))),
+                leave_out::<look::RockMaterial>.run_if(on(without("rock"))),
+                leave_out::<breach::TorrentMaterial>.run_if(on(without("flood"))),
+            ),
+        );
     }
     if hud {
         app.add_plugins((hud::plugin, pause::plugin));
@@ -228,6 +263,10 @@ fn camera(mut commands: Commands, asked: Res<Asked>, mut images: ResMut<Assets<I
         air::Grade::film(asked.exposure),
         IsDefaultUiCamera,
     ));
+    // a phone sorts out what hides what by itself
+    if !PHONE {
+        cam.insert(bevy::core_pipeline::prepass::DepthPrepass);
+    }
     if asked.shot.is_some() {
         let mut im = Image::new_target_texture(asked.size.x, asked.size.y, TextureFormat::Rgba8UnormSrgb, None);
         im.texture_descriptor.usage |= TextureUsages::COPY_SRC;
@@ -251,13 +290,20 @@ fn shot(mut commands: Commands, asked: Res<Asked>, target: Res<Shot>, mut frame:
 
 /// Runs the dam's troubles in even steps.
 fn play(time: Res<Time>, asked: Res<Asked>, film: Option<Res<film::Film>>, story: Option<Res<story::Story>>, mut wall: ResMut<cracks::Wall>, mut left: Local<f32>) {
-    if (asked.shot.is_some() && asked.bench.is_none() && film.is_none()) || wall.over() || story.is_some_and(|s| s.scene == story::Scene::Opening) {
+    if (asked.shot.is_some() && asked.bench.is_none() && film.is_none()) || wall.over() || story.is_some_and(|s| matches!(s.scene, story::Scene::Morning | story::Scene::Opening)) {
         return;
     }
     *left = (*left + time.delta_secs()).min(0.1);
     while *left >= 1.0 / 60.0 {
         wall.step(1.0 / 60.0);
         *left -= 1.0 / 60.0;
+    }
+}
+
+/// Takes away everything drawn with one material.
+fn leave_out<M: Material>(mut commands: Commands, drawn: Query<Entity, (With<MeshMaterial3d<M>>, With<Mesh3d>)>) {
+    for e in &drawn {
+        commands.entity(e).remove::<Mesh3d>();
     }
 }
 

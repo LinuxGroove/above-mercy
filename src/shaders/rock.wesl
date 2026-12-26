@@ -77,54 +77,6 @@ fn vertex(v: In) -> Out {
 }
 
 // colours are kept square rooted
-fn sq(c: vec3<f32>) -> vec3<f32> { return c * c; }
-struct Look {
-    color: vec3<f32>,
-    n: vec3<f32>,
-    height: f32,
-    rough: f32,
-};
-// a scan laid on from three sides, `size` metres across; its colour comes
-// back as how it differs from its own middle tone
-fn wrap(p: vec3<f32>, n: vec3<f32>, w: vec3<f32>, layer: i32, size: f32, dx: vec3<f32>, dy: vec3<f32>) -> Look {
-    var o: Look;
-    let q = p / size;
-    let gx = dx / size;
-    let gy = dy / size;
-    var c = vec3(0.0);
-    var hr = vec2(0.0);
-    var d = vec3(0.0);
-    if w.x > 0.02 {
-        let uv = vec2(-q.z, -q.y);
-        let s = textureSampleGrad(scan_shape, scan_sampler, uv, layer, vec2(-gx.z, -gx.y), vec2(-gy.z, -gy.y));
-        c += w.x * sq(textureSampleGrad(scan_color, scan_sampler, uv, layer, vec2(-gx.z, -gx.y), vec2(-gy.z, -gy.y)).rgb);
-        hr += w.x * s.zw;
-        let t = s.xy * 2.0 - 1.0;
-        d += w.x * vec3(0.0, t.y, -t.x);
-    }
-    if w.y > 0.02 {
-        let uv = vec2(q.x, q.z);
-        let s = textureSampleGrad(scan_shape, scan_sampler, uv, layer, vec2(gx.x, gx.z), vec2(gy.x, gy.z));
-        c += w.y * sq(textureSampleGrad(scan_color, scan_sampler, uv, layer, vec2(gx.x, gx.z), vec2(gy.x, gy.z)).rgb);
-        hr += w.y * s.zw;
-        let t = s.xy * 2.0 - 1.0;
-        d += w.y * vec3(t.x, 0.0, -t.y);
-    }
-    if w.z > 0.02 {
-        let uv = vec2(q.x, -q.y);
-        let s = textureSampleGrad(scan_shape, scan_sampler, uv, layer, vec2(gx.x, -gx.y), vec2(gy.x, -gy.y));
-        c += w.z * sq(textureSampleGrad(scan_color, scan_sampler, uv, layer, vec2(gx.x, -gx.y), vec2(gy.x, -gy.y)).rgb);
-        hr += w.z * s.zw;
-        let t = s.xy * 2.0 - 1.0;
-        d += w.z * vec3(t.x, t.y, 0.0);
-    }
-    o.color = c;
-    o.n = d;
-    o.height = hr.x;
-    o.rough = hr.y;
-    return o;
-}
-
 fn hash33(p: vec3<f32>) -> vec3<f32> {
     var a = pcg(bitcast<u32>(i32(p.x)) + pcg(bitcast<u32>(i32(p.y)) + pcg(bitcast<u32>(i32(p.z)))));
     let x = f32(a >> 8u);
@@ -206,13 +158,17 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
         let bn = vec3(-b.n.z, b.n.y, b.n.x);
         // joints: big slabs lying with the beds, broken into blocks
         let bend = vec3(noise3(p / 3.1), noise3(p / 3.1 + 17.0), noise3(p / 3.1 + 41.0)) - 0.5;
-        let k1 = blocks((p + bend * 1.6) / vec3(9.0, 4.2, 9.0));
-        let k2 = blocks((p + bend * 0.7) / vec3(2.3, 1.25, 2.3) + 13.0);
-        let k3 = blocks((p + bend * 0.3) / vec3(0.62, 0.40, 0.62) + 29.0);
         let px = max(length(dx), length(dy));
         let f1 = 1.0 - smoothstep(0.7, 2.5, px);
         let f2 = 1.0 - smoothstep(0.18, 0.6, px);
         let f3 = 1.0 - smoothstep(0.05, 0.16, px);
+        // each only where it can still be made out
+        var k1 = vec4(0.0);
+        var k2 = vec4(0.0);
+        var k3 = vec4(0.0);
+        if f1 > 0.0 { k1 = blocks((p + bend * 1.6) / vec3(9.0, 4.2, 9.0)); }
+        if f2 > 0.0 { k2 = blocks((p + bend * 0.7) / vec3(2.3, 1.25, 2.3) + 13.0); }
+        if f3 > 0.0 { k3 = blocks((p + bend * 0.3) / vec3(0.62, 0.40, 0.62) + 29.0); }
         // not everywhere is as broken as everywhere else
         let shattered = smoothstep(0.30, 0.65, noise3(p / 13.0 + 7.0));
         let joints = (1.0 - f1 * 0.5 * (1.0 - smoothstep(0.0, 0.035, k1.w)))

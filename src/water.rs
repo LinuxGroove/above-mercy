@@ -96,18 +96,24 @@ pub fn plugin(app: &mut App) {
 fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let mut im = storage(GRID, TextureFormat::Rgba16Float);
     im.texture_descriptor.usage |= TextureUsages::COPY_SRC;
-    let raw = crate::load::bytes("bake/drops.rg8");
+    // torn water, from tools/bake/water_look.py: how much covers, then how
+    // bright it is under the sky and in the sun
+    let raw = crate::load::bytes("bake/drops.rgba8");
     let (w, h) = (256usize, 512usize);
     let mut data = vec![];
     let mut mips = 0;
-    for layer in raw.chunks_exact(w * h * 2) {
-        let four: Vec<u8> = layer.chunks_exact(2).flat_map(|c| [c[0], c[1], 0, 0]).collect();
+    for layer in raw.chunks_exact(w * h * 4) {
+        // the smaller ones only count light where there's water
+        let mut four = layer.to_vec();
+        for c in four.chunks_exact_mut(4) {
+            (1..3).for_each(|k| c[k] = (c[k] as u32 * c[0] as u32 / 255) as u8);
+        }
         let (d, n) = crate::load::mips(four, w, h, false);
-        data.extend(d.chunks_exact(4).flat_map(|c| [c[0], c[1]]));
+        data.extend(d);
         mips = n;
     }
-    let layers = (raw.len() / (w * h * 2)) as u32;
-    let mut drops = crate::load::raw(data, w as u32, h as u32, 1, TextureFormat::Rg8Unorm, mips);
+    let layers = (raw.len() / (w * h * 4)) as u32;
+    let mut drops = crate::load::raw(data, w as u32, h as u32, 1, TextureFormat::Rgba8Unorm, mips);
     drops.texture_descriptor.size.depth_or_array_layers = layers;
     drops.texture_view_descriptor = Some(TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..default() });
     drops.sampler = crate::load::sampler(bevy::image::ImageAddressMode::ClampToEdge, bevy::image::ImageAddressMode::ClampToEdge, 8);
