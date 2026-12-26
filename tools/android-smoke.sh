@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs an APK on the emulator (or a phone) adb sees, starts it, and takes
-# pictures while it flies and pauses, holding it to not having crashed.
+# pictures while it flies, pauses and quits, holding it to not having crashed.
 #
 #   tools/android-smoke.sh APK [out folder]
 set -eu
@@ -99,3 +99,30 @@ if [ -z "$back" ]; then
 	exit 1
 fi
 echo "came back from the background within $back s"
+# it's paused from before, so the menu is up: Quit, where pause.rs puts it
+adb shell input tap $((w / 2)) $((h * 483 / 720))
+quit=
+for i in $(seq 1 20); do
+	sleep 3
+	if ! adb shell pidof $app:game >/dev/null; then
+		quit=$((i * 3))
+		break
+	fi
+done
+if [ -z "$quit" ]; then
+	picture quit
+	echo "the game was still there 60 s after Quit" >&2
+	exit 1
+fi
+sleep 5
+picture quit
+# the page that says it stopped by itself would still be up
+if adb shell dumpsys activity activities | grep -E "ResumedActivity" | grep -q "$app"; then
+	echo "quitting left the app on the screen" >&2
+	exit 1
+fi
+echo "quit within $quit s"
+# and it starts again, in a process of its own
+launch
+sleep 15
+running again

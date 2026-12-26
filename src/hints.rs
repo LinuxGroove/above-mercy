@@ -28,8 +28,6 @@ const HOW: [(&str, &[&str], &[&str]); 5] = [
     ("Sink", &["Ctrl", "Shift"], &["B", "LB"]),
     ("Spray grout", &["Left click"], &["RT"]),
 ];
-/// Only on the pause page.
-const MORE: [(&str, &[&str], &[&str]); 2] = [("Keep flying", &["Esc"], &["Start"]), ("Quit", &["Q"], &["View"])];
 /// How long a player does something before they know how, in seconds.
 const KNOWN: f32 = 1.2;
 
@@ -88,11 +86,18 @@ fn build(mut commands: Commands, fonts: Res<Fonts>, touch: Option<Res<ByTouch>>)
     }
 }
 
+/// A key's cap, or a pad's button's, for whichever is in the player's hands.
+pub fn either(to: &mut ChildSpawnerCommands, key: &str, pad: &str, fonts: &Fonts) {
+    for (hands, cap) in [(Hands::Keys, key), (Hands::Pad, pad)] {
+        to.spawn((For(hands), Node::default())).with_children(|r| caps(r, &[cap], fonts));
+    }
+}
+
 /// The whole list, for the pause page.
 pub fn list(page: &mut ChildSpawnerCommands, fonts: &Fonts) {
     for hands in [Hands::Keys, Hands::Pad] {
-        page.spawn((For(hands), Node { flex_direction: FlexDirection::Column, row_gap: vh(1.1), margin: UiRect::top(vh(3)), ..default() })).with_children(|l| {
-            for (what, keys, pad) in HOW.iter().chain(&MORE) {
+        page.spawn((For(hands), Node { flex_direction: FlexDirection::Column, row_gap: vh(1.1), ..default() })).with_children(|l| {
+            for (what, keys, pad) in &HOW {
                 l.spawn(Node { align_items: AlignItems::Center, ..default() }).with_children(|r| {
                     r.spawn(Node { width: vh(24), ..default() }).with_child(text(what, &fonts.plain, 3.0));
                     caps(r, if hands == Hands::Keys { keys } else { pad }, fonts);

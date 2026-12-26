@@ -40,6 +40,13 @@ pub struct Story {
     seen: bool,
 }
 
+impl Story {
+    /// Goes dark and starts a new flight, from the pause menu.
+    pub fn fly_again(&mut self) {
+        self.next = Some(Scene::Flying);
+    }
+}
+
 /// A shot: the camera going slowly from one place to another, in the bake's
 /// z-up places, and its lens.
 struct Shot {
@@ -239,6 +246,7 @@ fn tell(
 fn show(
     story: Res<Story>,
     wall: Res<Wall>,
+    paused: Res<Paused>,
     hands: Option<Res<Hands>>,
     mut dark: Query<&mut BackgroundColor, With<Dark>>,
     mut pages: Query<(&Page, &mut Visibility, Option<&mut Text>), Without<Flying>>,
@@ -251,7 +259,8 @@ fn show(
     }
     let seen = |on: bool| if on { Visibility::Inherited } else { Visibility::Hidden };
     for (p, mut v, text) in &mut pages {
-        v.set_if_neq(seen(p.0 == story.scene));
+        // the pause page has its own words
+        v.set_if_neq(seen(p.0 == story.scene && !paused.0));
         if let Some(mut t) = text {
             let n = out(wall.time);
             let says = if n >= PEOPLE as u32 { "Everyone was out of Mercy.".to_string() } else { format!("{n} people got out by road. The rest made it to high ground.") };
@@ -326,5 +335,13 @@ mod tests {
         let wall = app.world().resource::<Wall>();
         assert!(wall.strength == 100.0 && wall.time == 0.0 && wall.cracks.is_empty());
         assert!(app.world().resource::<Breach>().since.is_none() && !app.world().resource::<Pilot>().away);
+        // starting over part way, from the pause menu
+        app.world_mut().resource_mut::<Wall>().time = 40.0;
+        app.world_mut().resource_mut::<Story>().fly_again();
+        for _ in 0..60 {
+            app.update();
+        }
+        let story = app.world().resource::<Story>();
+        assert!(story.scene == Scene::Flying && story.dark == 0.0 && app.world().resource::<Wall>().time == 0.0);
     }
 }

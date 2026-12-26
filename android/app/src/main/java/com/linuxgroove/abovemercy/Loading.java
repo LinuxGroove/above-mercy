@@ -19,6 +19,11 @@ final class Loading {
         return new File(c.getExternalFilesDir(null), "drawn");
     }
 
+    /** And this one when a player quits (src/pause.rs). */
+    static File left(Context c) {
+        return new File(c.getExternalFilesDir(null), "left");
+    }
+
     static View view(Context c) {
         float d = c.getResources().getDisplayMetrics().density;
         LinearLayout page = new LinearLayout(c);
