@@ -105,23 +105,25 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     // starting a little differently at every dot, or the steps would show
     let dot_ = fract(52.9829189 * fract(dot(floor(i.clip.xy) + 5.588 * floor(fract(t * 0.37) * 64.0), vec2(0.06711056, 0.00583715))));
     var s = (2.5 + dist * 0.006) * (0.86 + 0.28 * dot_);
-    var was = 0.0;
-    var over = 1.0;
+    // how far the canyon stands over where the ray looks, as a slope. Rippled
+    // water sees a spread of slopes at once, so its edge is a soft one: hit or
+    // miss would make far water sparkle like static
+    let spread = 0.03 + rough * 2.0 + 0.42 * gust * gust;
+    var over = -9.0;
+    var rock = vec3(0.0);
     for (var k = 0; k < 24; k++) {
         let q = p + r * s;
         if q.y > 420.0 || q.x > 1750.0 { break; }
         let m = land(q.xz);
-        if m.a > q.y {
-            // part way back to where it was still over it
-            let mid = p + r * mix(was, s, saturate(over / (over + m.a - q.y)));
-            let c = land(mid.xz).rgb;
-            back = mix(back, mix(c, m.rgb, select(0.4, 0.95, flooded)) * vec3(0.62, 0.66, 0.70), smoothstep(0.0, 1.5 + s * rough * 0.5, m.a - q.y + 0.6));
-            break;
+        let tall = m.a - p.y;
+        if tall > 0.0 && tall / s - r.y > over {
+            over = tall / s - r.y;
+            rock = m.rgb;
+            if over > spread { break; }
         }
-        was = s;
-        over = q.y - m.a;
         s = s * 1.26 + 0.8;
     }
+    back = mix(back, rock * vec3(0.62, 0.66, 0.70), smoothstep(-spread, spread, over));
 
     // the sun, and the light of everything else
     let g = (p + vec3(0.0, 3.0, 0.0) - env.grid.xyz) / env.grid.w / env.cells.xyz;
