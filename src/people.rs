@@ -276,7 +276,7 @@ const DYES: [[f32; 3]; 12] = [
     [0.42, 0.33, 0.22],
     [0.50, 0.20, 0.10],
 ];
-const HAIR: [[f32; 3]; 7] = [[0.020, 0.014, 0.010], [0.060, 0.034, 0.018], [0.13, 0.075, 0.035], [0.34, 0.22, 0.10], [0.16, 0.055, 0.020], [0.42, 0.41, 0.39], [0.24, 0.235, 0.23]];
+const HAIR: [[f32; 3]; 7] = [[0.030, 0.021, 0.015], [0.060, 0.034, 0.018], [0.13, 0.075, 0.035], [0.34, 0.22, 0.10], [0.105, 0.045, 0.020], [0.215, 0.205, 0.19], [0.115, 0.11, 0.105]];
 /// Whose hair is dark, gray, or could be any of the rest.
 const DARK: [usize; 4] = [1, 2, 9, 10];
 const GRAY: [usize; 3] = [3, 5, 13];
@@ -315,7 +315,7 @@ fn gather(
         let h = if GRAY.contains(&look) {
             HAIR[5 + dice(k) as usize % 2]
         } else if DARK.contains(&look) {
-            HAIR[0]
+            HAIR[(dice(k) % 3 == 0) as usize]
         } else {
             HAIR[1 + dice(k) as usize % 4]
         };

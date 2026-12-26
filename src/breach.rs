@@ -85,6 +85,9 @@ struct Cell {
     at: Vec2,
     /// When it goes; `None` stays.
     goes: Option<f32>,
+    /// Whether it came apart from its neighbours, or is part of one of them:
+    /// concrete breaks in every size, not one.
+    own: bool,
 }
 
 /// The blocks the wall comes apart in, by rows.
@@ -97,7 +100,9 @@ fn cells() -> Vec<Cell> {
             let at = LO + Vec2::new((x as f32 + 0.5 + (y % 2) as f32 * 0.5 - 0.25) + (dice.f() - 0.5) * 0.95, (y as f32 + 0.5) + (dice.f() - 0.5) * 0.95) * BLOCK;
             let stays = at.y < sill(at.x) + dice.range(-5.0, 5.0) || sill(at.x) > 212.0;
             let late = dice.f() * 0.4;
-            out.push(Cell { at, goes: (!stays).then(|| goes(at) + late) });
+            // whole slabs in some places, all small in others
+            let own = dice.f() < 0.30 + 0.62 * (0.5 + 0.5 * (at.x * 0.13 + 1.9 * (at.y * 0.09).sin()).sin());
+            out.push(Cell { at, goes: (!stays).then(|| goes(at) + late), own });
         }
     }
     out
@@ -105,7 +110,7 @@ fn cells() -> Vec<Cell> {
 
 fn near(cells: &[Cell], p: Vec2) -> impl Iterator<Item = &Cell> {
     let c = ((p - LO) / BLOCK).floor();
-    (-2..=2).flat_map(move |dy| (-2..=2).map(move |dx| (c.x as i32 + dx, c.y as i32 + dy))).filter(|&(x, y)| x >= 0 && y >= 0 && x < CELLS.0 && y < CELLS.1).map(|(x, y)| &cells[(y * CELLS.0 + x) as usize])
+    (-2..=2).flat_map(move |dy| (-2..=2).map(move |dx| (c.x as i32 + dx, c.y as i32 + dy))).filter(|&(x, y)| x >= 0 && y >= 0 && x < CELLS.0 && y < CELLS.1).map(|(x, y)| &cells[(y * CELLS.0 + x) as usize]).filter(|c| c.own)
 }
 
 /// The map the shaders read: when each bit of the wall goes (255 for never),
@@ -268,7 +273,7 @@ impl Shape {
     }
 
     /// Adds a block: an outline on the wall, from one depth to another.
-    fn block(&mut self, round: &[Vec2], c: Vec2, deep: (f32, f32), t: f32, seed: f32) {
+    fn block(&mut self, round: &[Vec2], c: Vec2, deep: (f32, f32), t: f32, seed: f32, size: f32) {
         let mid = [c.x, c.y, (deep.0 + deep.1) * 0.5, t];
         let base = self.at.len() as u32;
         let n = round.len() as u32;
@@ -279,7 +284,7 @@ impl Shape {
                 let q = c + (*p - c) * r;
                 self.at.push([q.x, q.y, deep.0 + (deep.1 - deep.0) * d]);
                 self.middle.push(mid);
-                self.more.push([seed, BLOCK, if d == 0.0 && deep.0 == 0.0 { 1.0 } else { 0.0 }, 0.0]);
+                self.more.push([seed, size, if d == 0.0 && deep.0 == 0.0 { 1.0 } else { 0.0 }, 0.0]);
             }
         }
         for k in 0..rings.len() as u32 - 1 {
@@ -296,7 +301,7 @@ fn blocks() -> Mesh {
     let cells = cells();
     let mut out = Shape::default();
     let mut dice = Dice::new(21);
-    for c in &cells {
+    for c in cells.iter().filter(|c| c.own) {
         let Some(t) = c.goes else { continue };
         // its outline: a square cut down by every neighbour
         let mut round = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(x, y)| c.at + Vec2::new(x, y) * BLOCK * 2.0).to_vec();
@@ -321,11 +326,12 @@ fn blocks() -> Mesh {
         // each side in two or three, so it can break up unevenly
         let fine: Vec<Vec2> = (0..round.len()).flat_map(|i| { let (a, b) = (round[i], round[(i + 1) % round.len()]); let k = ((a.distance(b) / 1.4).ceil() as usize).max(1); (0..k).map(move |j| a + (b - a) * j as f32 / k as f32) }).collect();
         let th = thick(c.at.y);
+        let size = ((0..round.len()).map(|i| round[i].perp_dot(round[(i + 1) % round.len()])).sum::<f32>().abs() * 0.5).sqrt();
         for (k, d) in [(0.0, 5.5), (5.5, 13.0), (13.0, 23.0f32)].into_iter().enumerate() {
             if d.0 > th - 3.0 {
                 break;
             }
-            out.block(&fine, c.at, (d.0, d.1.min(th)), t + k as f32 * 0.16, (dice.f() * 1e6).floor());
+            out.block(&fine, c.at, (d.0, d.1.min(th)), t + k as f32 * 0.16, (dice.f() * 1e6).floor(), size);
         }
     }
     out.mesh()

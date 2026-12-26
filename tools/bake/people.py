@@ -38,9 +38,9 @@ LOOKS = [
     dict(name="jo", sex="female", age=0.15, race={C: 1}, weight=.45, muscle=.5, tall=.5, skin="young_caucasian_female", wears="female_casualsuit01", hair="ponytail01", shoes="shoes01"),
     dict(name="tess", sex="female", age=0.3, race={A: 1}, weight=.55, muscle=.5, tall=.5, skin="middleage_african_female", wears="female_casualsuit02", hair="afro01", shoes="shoes04"),
     dict(name="mei", sex="female", age=0.1, race={S: 1}, weight=.4, muscle=.5, tall=.62, skin="young_asian_female", wears="female_casualsuit01", hair="braid01", shoes="shoes01"),
-    dict(name="nora", sex="female", age=0.45, race={C: 1}, weight=.5, muscle=.45, tall=.5, skin="middleage_caucasian_female", wears="toigo_female_suit", hair="toigo_curled_under_bob", shoes="shoes02"),
-    dict(name="ana", sex="female", age=0.15, race={C: .7, S: .3}, weight=.45, muscle=.45, tall=.45, skin="young_caucasian_female2", wears="toigo_halter_dress_midi", hair="long01", shoes="shoes04"),
-    dict(name="ruth", sex="female", age=0.9, race={C: 1}, weight=.62, muscle=.35, tall=.45, skin="old_caucasian_female", wears="female_elegantsuit01", hair="toigo_inverted_bob", shoes="shoes02"),
+    dict(name="nora", sex="female", age=0.45, race={C: 1}, weight=.5, muscle=.45, tall=.5, skin="middleage_caucasian_female", wears="toigo_female_suit", hair="bob02", shoes="shoes02"),
+    dict(name="ana", sex="female", age=0.15, race={C: .7, S: .3}, weight=.45, muscle=.45, tall=.45, skin="young_caucasian_female2", wears="toigo_halter_dress_midi", hair="elvs_french_braid_variation", shoes="shoes04"),
+    dict(name="ruth", sex="female", age=0.9, race={C: 1}, weight=.62, muscle=.35, tall=.45, skin="old_caucasian_female", wears="female_elegantsuit01", hair="elvs_reverse_french_braid_bun", shoes="shoes02"),
 ]
 SKIRTS = {"toigo_female_suit", "toigo_halter_dress_midi", "female_elegantsuit01"}
 SHORTS = {"female_casualsuit02"}
@@ -160,8 +160,8 @@ class Human:
         # afraid, and out of breath
         for race, r in look["race"].items():
             u = f"expression/units/{race}/"
-            for name, k in [("mouth-open", .55), ("neck-platysma", .7), 
-                            ("eye-left-opened-up", .8), ("eye-right-opened-up", .8), ("eyebrows-left-inner-up", .9), ("eyebrows-right-inner-up", .9)]:
+            for name, k in [("mouth-open", .26), ("neck-platysma", .5), 
+                            ("eye-left-opened-up", .55), ("eye-right-opened-up", .55), ("eyebrows-left-inner-up", .9), ("eyebrows-right-inner-up", .9)]:
                 self.target(u + name, k * r * look.get("afraid", 1), v)
         return v
 
@@ -211,6 +211,26 @@ def dress(human, look):
     add("eye", "proxies/eyes_low-poly.pack", f"eyes_{EYES[(n * 3 + (0 if C in look['race'] else 1)) % 4] if C in look['race'] else 'darkbrown'}")
     add("teeth", "proxies/teeth_teeth_base.pack", "teeth_teeth_base")
     add("lash", f"proxies/eyelashes_eyelashes0{1 + n % 2 if look['sex'] == 'male' else 3}.pack", f"eyelashes_eyelashes0{1 + n % 2 if look['sex'] == 'male' else 3}")
+    if look["wears"] in SKIRTS:
+        # a skirt hangs clear of the legs, the more the lower
+        c = parts[0]
+        hip, hem_ = j_of(human, j, "upperleg01.L")[1], np.percentile(c["p"][:, 1], 1)
+        k = np.clip((hip - c["p"][:, 1]) / (hip - hem_), 0, 1)
+        flat = c["p"][:, [0, 2]] - c["p"][k > 0.5][:, [0, 2]].mean(0)
+        c["p"] = c["p"].copy()
+        c["p"][:, [0, 2]] += flat / (np.linalg.norm(flat, axis=1, keepdims=True) + 1e-6) * 0.16 * k[:, None]
+        # and each side of it goes with its own leg, or a knee comes through
+        w = np.zeros_like(c["w"])
+        name = human.names.index
+        knee = j_of(human, j, "lowerleg01.L")[1]
+        low = np.clip((knee + 0.5 - c["p"][:, 1]) / 2.0, 0, 1) * 0.45
+        left = np.clip(0.5 + c["p"][:, 0] / 1.3, 0, 1)
+        for side, share in (("L", left), ("R", 1 - left)):
+            w[:, name(f"upperleg01.{side}")] = share * (1 - low)
+            w[:, name(f"lowerleg01.{side}")] = share * low
+        go = np.clip(k * 2.2, 0, 1)[:, None]
+        go = go * go * (3 - 2 * go)
+        c["w"] = (c["w"] * (1 - go) + w * go).astype(c["w"].dtype)
     a = human.a
     t, uv, _ = triangles(np.full(len(a["faceVerts"]) // 4, 4, np.uint8), a["faceVerts"], a["faceUVs"])
     keep = ~hidden[t].all(1)
@@ -219,7 +239,7 @@ def dress(human, look):
     worn, shoe = parts[0]["p"], parts[1]
     if look["wears"] in SKIRTS:
         # legs only start where the skirt ends, or they come through it
-        hem = np.percentile(worn[:, 1], 2) + 0.35
+        hem = np.percentile(worn[:, 1], 2) + 0.15
         waist = j_of(human, j, "upperleg01.L")[1]
         y = v[t][..., 1]
         keep &= ~((y > hem).all(1) & (y < waist + 1.0).all(1) & (np.abs(v[t][..., 0]) < 2.6).all(1))
@@ -597,6 +617,8 @@ def pieces(t, n):
 
 # what isn't to be dyed: suits and dark things only come in dark colours
 DARK = {"toigo_suit_with_dinner_jacket", "toigo_female_suit"}
+# where the shirt under a suit's jacket is on its picture: left, top, right, bottom
+SHIRTS = {"toigo_suit_with_dinner_jacket": (0.38, 0.37, 0.70, 0.67), "toigo_female_suit": (0.60, 0.0, 1.0, 0.30)}
 PRINTED = {"male_casualsuit02", "male_casualsuit04", "male_casualsuit06", "female_casualsuit01", "female_casualsuit02"}
 
 
@@ -619,7 +641,17 @@ def cloth(data, look, part, size=1024):
     knee = top - 9.5
     # trousers and shorts stay as they are: they start at the waist and go down
     legs = (high < top - 3.2) & (high > top - 7.5) & (low < top - 6.0)
+    if w == "male_casualsuit01":
+        # these come up higher than the rest
+        legs = low < top - 6.0
     dye = ~legs if w not in DARK else np.ones_like(legs)
+    if w in SHIRTS:
+        # the shirt under a jacket stays white
+        x0, y0, x1, y1 = SHIRTS[w]
+        for k in range(len(low)):
+            c = part["uv"][part["uvt"][lab[part["t"][:, 0]] == k]].reshape(-1, 2)
+            if len(c) and x0 < c[:, 0].mean() < x1 and y0 < 1 - c[:, 1].mean() < y1:
+                dye[k] = False
     if w == "male_worksuit01":
         # only the shirt under the overalls
         c = np.array([was[np.clip(((1 - part["uv"][part["uvt"][lab[part["t"][:, 0]] == k]][:, 0, 1]) * size).astype(int), 0, size - 1), np.clip((part["uv"][part["uvt"][lab[part["t"][:, 0]] == k]][:, 0, 0] * size).astype(int), 0, size - 1)].mean(0) if (lab[part["t"][:, 0]] == k).any() else np.zeros(3) for k in range(len(low))])

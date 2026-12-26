@@ -102,13 +102,13 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     // rough water at a slant shows its near faces, so it never mirrors fully
     let fr = 0.02 + 0.98 * pow(1.0 - nv, 5.0) / (1.0 + 8.0 * rough);
     var back = sky_at(sky, sky_sampler, r, 1.5 + rough * 14.0);
-    if pull < 0.5 {
+    if pull < 0.10 {
         // walk away over the map until the canyon stands in the way
         var s = 6.0 + dist * 0.01;
         for (var k = 0; k < 26; k++) {
             let q = p + r * s;
             let m = textureSampleLevel(above, smp, map_uv(q.xz), 0.0);
-            if m.a > q.y {
+            if m.a > q.y && (pull < 0.01 || s > 70.0) {
                 back = m.rgb * 0.92;
                 break;
             }
@@ -123,13 +123,16 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     if all(g > vec3(0.0)) && all(g < vec3(1.0)) { sun = textureSampleLevel(sun_map, smp, g, 0.0).r; }
     let amb = textureSampleLevel(light_map, smp, clamp(g, vec3(0.0), vec3(1.0)), 0.0).rgb;
     // the light that comes back up out of deep water
-    let deep = vec3(0.010, 0.030, 0.034);
-    let body = deep * (amb * 1.2 + env.sun_color.rgb * sun * 0.12);
+    // and where it's drawn thin over the edge, light comes through it, green
+    // as bottle glass, and air is beaten into it
+    let thin = smoothstep(0.06, 0.75, pull);
+    let deep = mix(vec3(0.010, 0.030, 0.034), vec3(0.075, 0.150, 0.125), thin);
+    let body = deep * (amb * (1.2 + 1.2 * thin) + env.sun_color.rgb * sun * mix(0.12, 0.30, thin));
     var c = mix(body, back, fr);
     c += ggx(n, v, env.sun.xyz, max(sqrt(rough), 0.09), vec3(0.02)) * env.sun_color.rgb * sun;
     if pull > 0.0 {
         let streak = smoothstep(0.25, 0.8, rush.x + pull * 0.35);
-        c = mix(c, vec3(0.75, 0.77, 0.76) / PI * (amb * PI + env.sun_color.rgb * sun * 0.4), streak * pull * 0.35);
+        c = mix(c, vec3(0.75, 0.77, 0.76) / PI * (amb * PI + env.sun_color.rgb * sun * 0.4), streak * pull * mix(0.35, 0.80, thin));
     }
     return vec4(c, moves);
 }

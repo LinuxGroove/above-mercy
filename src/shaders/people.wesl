@@ -101,7 +101,7 @@ fn strand(t: vec3<f32>, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, shade: f32, c:
     let b = dot(normalize(t - n * (0.16 - (shade - 0.6) * 0.6)), h);
     let one = pow(max(1.0 - a * a, 0.0), 45.0);
     let two = pow(max(1.0 - b * b, 0.0), 9.0);
-    return (vec3(0.020) * one + (c + 0.004) * two * 0.55) * shade;
+    return (vec3(0.034) * one + (c + 0.004) * two * 0.55) * shade;
 }
 
 // the same from how high it is, by how that changes from dot to dot
@@ -186,9 +186,11 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
     let d = fract(52.9829189 * fract(dot(floor(i.clip.xy) + 5.588238 * fract(env.sun.w * 60.0), vec2(0.06711056, 0.00583715))));
     if kind == SKIN {
         // inside the mouth
-        if i.n.w < -0.02 { return vec4(vec3(0.020, 0.004, 0.003) * air_on(i.p, n) * saturate(1.0 + i.n.w * 0.85), 0.30); }
+        if i.n.w < -0.02 { return vec4(vec3(0.050, 0.012, 0.009) * air_on(i.p, n) * saturate(1.0 + i.n.w * 0.85), 0.30); }
         c = c_skin.rgb * c_skin.rgb;
-        c = mix(vec3(dot(c, vec3(0.3, 0.55, 0.15))), c, 0.84);
+        let gray = dot(c, vec3(0.3, 0.55, 0.15));
+        // the darker the skin, the less red it is in this light
+        c = mix(vec3(gray), c, mix(0.56, 0.80, smoothstep(0.06, 0.40, gray)));
         let lip = smoothstep(0.50, 0.62, c_skin.r / (c_skin.g + c_skin.b + 0.02) * 0.8) ;
         n = raised(ng, i.p, dot(c_skin.rgb, vec3(0.2, 0.6, 0.2)) * 0.0022 * smoothstep(0.0045, 0.0015, px) + noise3(i.q * 700.0) * 0.00012 * smoothstep(0.0009, 0.0004, px));
         rough = mix(0.56, 0.42, lip);
@@ -198,14 +200,14 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
         c = c_cloth.rgb * c_cloth.rgb;
         let mark = c_weave.b;
         var dyed = dye.rgb;
-        if i.q.y > -0.07 || dye.w > 10.5 {
+        if i.q.y > select(-0.07, 0.03, abs(dye.w - 6.0) < 1.5) || dye.w > 10.5 {
             dyed = pattern(dyed, i.q, dice, px);
         } else {
             // trousers of their own, in khaki, gray or navy
             let k = fract(dice * 7.3);
             dyed = select(select(vec3(0.045, 0.055, 0.085), vec3(0.085, 0.085, 0.088), k > 0.35), vec3(0.23, 0.17, 0.10), k > 0.65);
         }
-        c *= mix(mix(vec3(1.0), vec3(0.045, 0.047, 0.060) * (1.0 + 2.0 * dye.rgb), smoothstep(0.2, 0.35, mark)), dyed * 1.15, smoothstep(0.65, 0.85, mark));
+        c *= mix(mix(vec3(1.0), mix(vec3(0.036, 0.038, 0.043), vec3(0.030, 0.037, 0.060), step(0.5, fract(dice * 5.1))) * (0.8 + 1.2 * dot(dye.rgb, vec3(0.33))), smoothstep(0.2, 0.35, mark)), dyed * 1.15, smoothstep(0.65, 0.85, mark));
         n = woven(ng, i.p, i.uv, (c_weave.rg * 2.0 - 1.0) * vec2(1.0, -1.0) * 0.9);
         let loose = smoothstep(0.65, 0.85, mark) * smoothstep(0.020, 0.006, px);
         if loose > 0.01 {
@@ -224,6 +226,10 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
         along = normalize(along - ng * dot(along, ng) + vec3(1e-5));
         n = raised(ng, i.p, c_hair.r * 0.006);
         c = locks * mix(0.22, 1.35, c_hair.r * c_hair.r);
+        // no two strands quite alike
+        let across_ = cross(along, ng);
+        let q = vec3(dot(i.q, across_) * 900.0, dot(i.q, along) * 14.0, 0.0);
+        c *= 1.0 + (noise3(q) + noise3(q * vec3(0.23, 0.6, 1.0) + 9.0) - 1.0) * 0.9 * smoothstep(0.004, 0.0010, px) + (noise3(i.q * vec3(60.0, 9.0, 60.0)) - 0.5) * 0.5;
         ao *= mix(0.55, 1.0, c_hair.r);
     } else {
         // brows, and lashes after the teeth
@@ -244,7 +250,9 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
             // and shoes come in black, brown and white
             let sole = dot(c, vec3(0.3, 0.5, 0.2));
             let k = fract(f32(i.kind.z) * 0.618);
-            c = sole * select(select(vec3(0.16, 0.15, 0.15), vec3(1.5, 1.45, 1.4), k > 0.45), vec3(0.75, 0.48, 0.30), k > 0.75);
+            // and only in black under a suit
+            let smart = abs(dye.w - 5.0) < 0.5 || dye.w > 10.5;
+            c = sole * select(select(vec3(0.16, 0.15, 0.15), vec3(1.5, 1.45, 1.4), k > 0.45 && !smart), vec3(0.75, 0.48, 0.30), k > 0.75 && !smart);
             rough = 0.6;
         }
     }

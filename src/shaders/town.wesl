@@ -538,6 +538,13 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
             now = mix(now, car.rgb, car.a);
         }
         o += env_brdf(s.rough, max(dot(n, v), 0.0), mix(vec3(0.04), c, s.metal)) * (now - had) * s.hollow;
+    } else if kind == 9 && s.rough < 0.7 {
+        // damp stones only give back a blur of the fronts and some sky
+        let r = reflect(-v, n);
+        let open = saturate(s.ao * 1.6 * saturate(0.35 + dot(r, s.bent)));
+        let had = mix(s.ambient / PI * 0.35, sky_at(sky, sky_sampler, r, s.rough * 8.0), open);
+        let now = vec3(1.04, 1.0, 0.95) * dot(had, vec3(0.3, 0.5, 0.2)) * 0.55;
+        o += env_brdf(s.rough, max(dot(n, v), 0.0), vec3(0.04)) * (now - had) * s.hollow;
     }
     // the lights go out with the first of it
     return vec4(max(o, vec3(0.0)) + glow * (1.0 - saturate(gone * 4.0)), saturate(gone * 3.0) * 0.8);
