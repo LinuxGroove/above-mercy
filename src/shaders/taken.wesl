@@ -115,5 +115,7 @@ fn wrecked(p: vec3<f32>, n: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>, id: u32, wo
     q.y -= (p.y - lo.y) * 0.75 * smoothstep(0.5, 2.6, a - 0.6 * (1.0 - mine)) * mix(1.0, 0.7, wood);
     q += vec3(push, wood * a * 0.8, 0.0);
     q.y = max(q.y, low(q.x) + 0.05 + (p.y - lo.y) * 0.1);
+    // and all of it goes under before it's let go of, whichever end stuck up
+    q.y -= ((hi.y - lo.y) * 0.3 + (hi.x - lo.x) * 0.7 + 2.0) * smoothstep(1.9, 3.5, a);
     return Taken(q, normalize(turned(n, axis, turn) + e * 1.6 * mine), mine * saturate(a), mine);
 }

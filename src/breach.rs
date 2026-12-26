@@ -81,6 +81,12 @@ const LAST: f32 = 8.0;
 const BLOCK: f32 = 5.6;
 const CELLS: (i32, i32) = (23, 26);
 
+/// A time as the map can keep it. The wall opens by the map and the blocks fall
+/// by their own times: a frame between the two and you see through the dam.
+fn kept(t: f32) -> f32 {
+    (t / LAST * 255.0).floor().min(254.0) / 255.0 * LAST
+}
+
 struct Cell {
     at: Vec2,
     /// When it goes; `None` stays.
@@ -102,7 +108,7 @@ fn cells() -> Vec<Cell> {
             let late = dice.f() * 0.4;
             // whole slabs in some places, all small in others
             let own = dice.f() < 0.30 + 0.62 * (0.5 + 0.5 * (at.x * 0.13 + 1.9 * (at.y * 0.09).sin()).sin());
-            out.push(Cell { at, goes: (!stays).then(|| goes(at) + late), own });
+            out.push(Cell { at, goes: (!stays).then(|| kept(goes(at) + late)), own });
         }
     }
     out
@@ -129,7 +135,7 @@ pub fn going() -> Image {
                     let p = Vec2::new(LO.x + (x as f32 + 0.5) / w as f32 * SIZE.x, LO.y + SIZE.y - (y as f32 + 0.5) / h as f32 * SIZE.y);
                     let c = near(cells, p).min_by(|a, b| a.at.distance_squared(p).total_cmp(&b.at.distance_squared(p)));
                     if let Some(t) = c.and_then(|c| c.goes) {
-                        *v = (t / LAST * 255.0).min(254.0) as u8;
+                        *v = (t / LAST * 255.0).round() as u8;
                     }
                 }
             });
@@ -416,7 +422,7 @@ pub struct Front {
     /// How torn it is, how fast it goes, and whether it's there.
     pub churn: Handle<Image>,
 }
-const FRONT: [u32; 3] = [320, 160, 84];
+const FRONT: [u32; 3] = [320, 160, 96];
 
 impl FromWorld for Front {
     fn from_world(world: &mut World) -> Self {
@@ -544,6 +550,8 @@ mod tests {
         let first = cells.iter().filter_map(|c| c.goes).fold(f32::MAX, f32::min);
         let last = cells.iter().filter_map(|c| c.goes).fold(0.0, f32::max);
         assert!(first < 0.5 && last > 2.5 && last < LAST - 0.5, "from {first} to {last}");
+        // the blocks and the map say the same
+        assert!(cells.iter().filter_map(|c| c.goes).all(|t| (kept(t + 1e-4) - t).abs() < 1e-5 && t <= 254.0 / 255.0 * LAST));
         assert!(cells.iter().filter(|c| c.at.x < -50.0 || c.at.x > 70.0 || c.at.y < 74.0).all(|c| c.goes.is_none()));
     }
 }

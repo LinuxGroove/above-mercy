@@ -196,7 +196,8 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
         p += w.xyz * (0.3 + rnd(&d) * 0.3 - w.w);
         v = mix(v, vec3(0.0, -9.0, 0.0), 0.5);
     }
-    if p.y < -8.5 || (l.more.w > 3.5 && p.y < low(p.x)) {
+    // nothing a leak lets out goes up over where it came from
+    if p.y < -8.5 || (!lake && p.y > l.at.y + 6.0) || (l.more.w > 3.5 && p.y < low(p.x)) {
         o.clip = vec4(0.0, 0.0, -1.0, 1.0);
         return o;
     }

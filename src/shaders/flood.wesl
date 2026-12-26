@@ -24,7 +24,7 @@ const FRONT_UP = vec2(-0.60182, 0.79864);
 const FRONT_WIDE = 128.0;
 const FRONT_FROM = -8.0;
 const FRONT_TALL = 64.0;
-const FRONT_LONG = 2.53;
+const FRONT_LONG = 2.891;
 // smooth noise from whole numbers, the same on every graphics card and in
 // tools/bake/mayhem.py, which has to know who the water has reached
 fn die(i: vec2<i32>) -> vec2<f32> {

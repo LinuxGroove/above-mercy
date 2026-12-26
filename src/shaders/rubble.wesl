@@ -48,7 +48,8 @@ fn vertex(v: In) -> Out {
     o.q = v.position;
     o.face = v.more.z;
     o.fell = 0.0;
-    let a = env.broke.x - v.middle.w;
+    // (never after the wall has opened, whichever way the last digit rounds)
+    let a = env.broke.x - v.middle.w + 0.001;
     if env.broke.x < 0.0 {
         o.clip = vec4(0.0, 0.0, -1.0, 1.0);
         return o;

@@ -133,6 +133,10 @@ pub fn sampler(u: ImageAddressMode, v: ImageAddressMode, aniso: u16) -> ImageSam
 /// A picture of numbers as it is on disk.
 pub fn raw(data: Vec<u8>, w: u32, h: u32, d: u32, format: TextureFormat, mips: u32) -> Image {
     let dim = if d > 1 { TextureDimension::D3 } else { TextureDimension::D2 };
+    // a bake that's grown must not be cut short: what goes round would jump
+    if mips == 1 {
+        assert_eq!(data.len(), (w * h * d * format.block_copy_size(None).unwrap()) as usize, "a bake of {w} by {h} by {d}");
+    }
     let mut im = Image::new_uninit(Extent3d { width: w, height: h, depth_or_array_layers: d }, dim, format, RenderAssetUsages::RENDER_WORLD);
     im.data = Some(data);
     im.texture_descriptor.mip_level_count = mips;
