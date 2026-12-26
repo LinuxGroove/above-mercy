@@ -302,7 +302,8 @@ fn pieces() -> Image {
 }
 
 /// The valley from above once the water has gone down: the same picture with
-/// everything it took levelled, and what `stood` in flood.wesl still there.
+/// everything it took levelled, and what `stood` in flood.wesl still there; under
+/// it, the shade and the wash of that.
 fn after(valley: &[u8]) -> Vec<u8> {
     let raw = load::bytes("bake/pieces.bin");
     let pieces: Vec<(u32, [f32; 6])> = raw[4..].chunks_exact(28).map(|p| (u32::from_le_bytes(p[..4].try_into().unwrap()), floats(&p[4..])[..6].try_into().unwrap())).collect();
@@ -337,7 +338,66 @@ fn after(valley: &[u8]) -> Vec<u8> {
         let top = f(b[4] - if *sort == 2 { 2.0 } else { 0.6 });
         fill([b[0] + by[0], b[2] + by[1]], [b[3] + by[0], b[5] + by[1]], &|_, m| m.copy_from_slice(&[f(0.30), f(0.24), f(0.18), top]));
     }
+    let shade = shade(&map, DOT);
+    map.extend(shade);
     bytemuck::cast_slice(&map).to_vec()
+}
+
+/// What stands does to the light and the water round it, which never changes
+/// once the flood has settled, so it's worked out once: for each dot how low
+/// is in shade and how soft that shade's edge is, then how hard the water is
+/// thrown against something, and how much of a wake it leaves.
+fn shade(map: &[half::f16], dot: f32) -> Vec<half::f16> {
+    const W: usize = 1024;
+    const H: usize = 640;
+    let high: Vec<f32> = map.chunks_exact(4).map(|m| m[3].to_f32()).collect();
+    // how high it is at a place, in dots
+    let at = |x: f32, z: f32| {
+        let (x, z) = (x.clamp(0.0, W as f32 - 1.001), z.clamp(0.0, H as f32 - 1.001));
+        let (i, j, u, v) = (x as usize, z as usize, x.fract(), z.fract());
+        let k = j * W + i;
+        (high[k] * (1.0 - u) + high[k + 1] * u) * (1.0 - v) + (high[k + W] * (1.0 - u) + high[k + W + 1] * u) * v
+    };
+    let sun = look::sun();
+    let row = |z: usize| {
+        let mut out = Vec::with_capacity(W * 4);
+        for x in 0..W {
+            let (x, z) = (x as f32, z as f32);
+            let (mut dark, mut soft) = (-1000.0f32, 0.5);
+            let mut s = 1.6;
+            while s * sun.y < 42.0 {
+                let h = at(x + sun.x * s / dot, z + sun.z * s / dot) - sun.y * s;
+                if h > dark {
+                    (dark, soft) = (h, 0.5 + 0.012 * s);
+                }
+                s += dot * 0.8;
+            }
+            // the water by then, as `low` and `fallen` in flood.wesl have it
+            let water = -0.004 * (480.0 + (x + 0.5) * dot) - 0.6 + 19.5 * 0.27;
+            let over = |dx: f32, dz: f32| {
+                let t = ((at(x + dx / dot, z + dz / dot) - water + 0.2) / 1.2).clamp(0.0, 1.0);
+                t * t * (3.0 - 2.0 * t)
+            };
+            let wall = [(0.64, 0.64), (-0.64, 0.64), (-0.64, -0.64), (0.64, -0.64)].iter().fold(0.0f32, |m, d| m.max(over(d.0, d.1)));
+            let mut wake = over(2.2, 0.0);
+            for k in 0..20 {
+                let back = 1.5 + k as f32 * 2.0;
+                let rim = over(-back, 1.8).max(over(-back, -1.8)) * (1.0 - 0.65 * over(-back, 0.0));
+                wake = wake.max(rim * (-back / 13.0).exp());
+            }
+            out.extend([dark, soft, wall, wake].map(half::f16::from_f32));
+        }
+        out
+    };
+    let mut out = vec![Vec::new(); H];
+    let many = std::thread::available_parallelism().map_or(2, |n| n.get());
+    std::thread::scope(|s| {
+        for (k, rows) in out.chunks_mut(H.div_ceil(many)).enumerate() {
+            let row = &row;
+            s.spawn(move || rows.iter_mut().enumerate().for_each(|(j, r)| *r = row(k * H.div_ceil(many) + j)));
+        }
+    });
+    out.concat()
 }
 
 /// The shaders' dice, and what flood.wesl says still stands.
@@ -435,7 +495,7 @@ pub fn build(
     let air = images.add(load::raw(load::bytes("bake/street_air.rgba16f"), 117, 12, 9, TextureFormat::Rgba16Float, 1));
     commands.insert_resource(Street { picture: street.clone(), shadow: shadow.clone(), from_sun, cars: cars.clone(), sides: sides.clone(), air });
     let valley = load::bytes("bake/valley_above.rgba16f");
-    let after = images.add(load::raw(after(&valley), 1024, 640, 1, TextureFormat::Rgba16Float, 1));
+    let after = images.add(load::raw(after(&valley), 1024, 1280, 1, TextureFormat::Rgba16Float, 1));
     let stone = stones.add(TownMaterial {
         after: after.clone(),
         env: *env,

@@ -106,6 +106,8 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
             if fract(i.uv.w * 29.0) < 0.62 { discard; }
             c = mix(c, vec3(0.135, 0.105, 0.066) * (0.5 + q.g), 0.62 + 0.3 * fract(i.uv.w * 5.0));
         }
+        // a dry valley's green, a little gray and a little brown
+        c = mix(vec3(dot(c, vec3(0.25, 0.68, 0.07))), c, 0.80) * vec3(1.06, 0.95, 0.90);
         // a leaf isn't flat: it's folded down its middle and curls
         n = normalize(n + (q.g - 0.40) * 0.5 * v);
     } else if i.uv.z > 0.2 {
@@ -124,10 +126,11 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     let nl = dot(n, env.sun.xyz);
     var o = c / PI * env.sun_color.rgb * sun * saturate(nl);
     let sky_seen = pow(saturate(i.color.a), 0.8) * mix(0.65, 1.25, saturate(n.y * 0.5 + 0.5));
-    o += c / PI * i.light * sky_seen;
+    // (in under the crown the sky's blue has been through other leaves first)
+    o += c / PI * i.light * sky_seen * mix(vec3(1.0), vec3(1.05, 1.0, 0.76), f32(leaf) * (1.0 - 0.6 * saturate(i.color.a)));
     if leaf {
         // the sun through them, and a sheen off them
-        let thru = c * vec3(1.9, 1.75, 0.55);
+        let thru = c * vec3(1.55, 1.45, 0.50);
         o += thru / PI * env.sun_color.rgb * sun * saturate(-nl * 0.8 + 0.2) * 0.75 * (0.6 + 1.2 * pow(saturate(dot(-v, env.sun.xyz)), 4.0));
         o += ggx(n, v, env.sun.xyz, 0.45, vec3(0.04)) * env.sun_color.rgb * sun;
         o += env_brdf(0.5, max(dot(n, v), 0.0), vec3(0.04)) * i.light / PI * sky_seen;

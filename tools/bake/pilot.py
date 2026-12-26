@@ -5,6 +5,7 @@ parts are kept apart, and some are made here: air brakes, fins and little side
 jets. pilot_hover.npz beside the file says where the pack sits.
 python pilot.py pilot_hover.blend OUT NAME [size]"""
 import math
+import os
 import struct
 import sys
 import time
@@ -62,6 +63,9 @@ def outward(me):
 
 
 bpy.ops.wm.open_mainfile(filepath=SRC)
+# a font that isn't found is drawn as empty boxes, with no word said
+lost = [f.filepath for f in bpy.data.fonts if f.filepath != "<builtin>" and not os.path.exists(bpy.path.abspath(f.filepath))]
+assert not lost, f"{SRC} wants {lost}"
 root = bpy.data.objects["pilot_root"]
 root.matrix_world.identity()
 bpy.context.view_layer.update()

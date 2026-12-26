@@ -308,7 +308,9 @@ fn front_look(i: Out, eye: vec3<f32>) -> vec4<f32> {
     // with froth sliding down it in long threads
     let face = 1.0 - smoothstep(1.0, 17.0, a + 9.0 * edge);
     let top = smoothstep(26.0, 36.0, a + 7.0 * edge) * (1.0 - run);
-    let thread = noise2(vec2(z / 1.7 + bend.x, (a + env.broke.x * 5.0) / 15.0)).x + 0.6 * noise2(vec2(z / 0.7, (a + env.broke.x * 6.0) / 7.0)).x;
+    let px = max(length(dpdx(p)), length(dpdy(p)));
+    let zz = z + f2.lean.x * 0.8 + bend.y * 0.5;
+    let thread = noise2(vec2(zz / 1.7 + bend.x, (a + env.broke.x * 5.0) / 15.0)).x + 0.6 * smoothstep(0.35, 0.08, px) * noise2(vec2(zz / 0.7, (a + env.broke.x * 6.0) / 7.0)).x;
     let k = i.q.z * 0.95 - 0.42 + 0.62 * face + 0.42 * top + (more - 0.42) * 1.5 + 0.42 * thread * (1.0 - face) * (1.0 - run);
     let white = smoothstep(-0.05, 0.85, k);
     let up = select(vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), abs(ng.y) > 0.75);

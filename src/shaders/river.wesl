@@ -159,28 +159,14 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     var scum = 0.0;
     if flooded {
         let wander = noise2(p.xz / 9.0 - vec2(t * 0.22, 0.0)).x * 2.2 + noise2(p.xz / 2.7 - vec2(t * 0.6, 0.0)).x * 0.9;
-        var wall = 0.0;
-        for (var k = 0; k < 4; k++) {
-            let d = f32(k) * 1.5708 + 0.785;
-            wall = max(wall, smoothstep(-0.2, 1.0, land(p.xz + vec2(cos(d), sin(d)) * (0.9 + 0.35 * wander)).a - p.y));
-        }
-        var wake = 0.0;
-        for (var k = 0; k < 9; k++) {
-            let back_ = 1.5 + f32(k) * f32(k) * 0.62;
-            // two tails, one off each side, drawing in behind it
-            let q_ = p.xz - vec2(back_, wander * (0.3 + 0.10 * f32(k)));
-            let l = land(q_).a;
-            let sides = max(land(q_ + vec2(0.0, 1.8)).a, land(q_ - vec2(0.0, 1.8)).a);
-            let rim = smoothstep(-0.2, 1.0, sides - p.y) * mix(1.0, 0.35, smoothstep(-0.2, 1.0, l - p.y));
-            wake = max(wake, rim * exp(-back_ / 13.0));
-        }
-        // piled up a little against the side it comes from
-        wake = max(wake, smoothstep(-0.2, 1.0, land(p.xz + vec2(2.2 + 0.6 * wander, 0.0)).a - p.y));
+        let wash = after_wash(p.xz + vec2(0.3, 0.55) * wander);
+        let wall = wash.z;
+        let wake = wash.w;
         let u = p.xz - vec2(t * 2.6, 0.0);
         let lace = 1.0 - abs(noise2(u / vec2(3.6, 1.5) + wander * 0.3).x) * 2.2;
         let lace2 = 1.0 - abs(noise2(u / vec2(1.25, 0.62) + 5.0).x) * 2.2;
         let froth = mix(0.62, 0.55 * lace + 0.45 * lace2, fine);
-let hit = max(wake, wall) * (0.72 + 0.6 * noise2(p.xz / vec2(7.0, 4.0) - vec2(t * 0.3, 0.0)).x);
+        let hit = max(wake, wall) * (0.72 + 0.6 * noise2(p.xz / vec2(7.0, 4.0) - vec2(t * 0.3, 0.0)).x);
         scum = smoothstep(0.98 - 0.52 * hit, 1.36 - 0.52 * hit, froth) * smoothstep(0.05, 0.6, hit) * 0.80;
         // and a little of it goes by out in the open, in strings the current draws
         let string = noise2(vec2(u.x / 46.0, u.y / 2.3 + noise2(u / 37.0).x * 3.0)).x + 0.5 * noise2(u / vec2(14.0, 1.1)).x;
