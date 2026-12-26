@@ -80,18 +80,20 @@ fn stood(id: u32, sort: i32) -> bool {
     if sort == 4 { return k < 0.35; }
     return sort == 5;
 }
-// how high the water stands is a little different from place to place
-fn swells(t: f32, z: f32) -> f32 {
+// how high the water stands is a little different from place to place, across
+// the valley and back along it (or it would lie in ridges as long as the flood)
+fn swells(t: f32, z: f32, back: f32) -> f32 {
     let f = fallen(t);
-    return f + f * f * (0.13 * noise2(vec2(z / 61.0, t * 0.09 + 7.0)).x + 0.15 * noise2(vec2(z / 23.0, t * 0.35)).x + 0.08 * noise2(vec2(z / 7.0 + 3.0, t * 0.7)).x);
+    return f + f * f * (0.13 * noise2(vec2(z / 61.0, t * 0.09 + 7.0 + back / 85.0)).x + 0.15 * noise2(vec2(z / 23.0 + back / 71.0, t * 0.35 + back / 33.0)).x + 0.08 * noise2(vec2(z / 7.0 + 3.0, t * 0.7 + back / 11.0)).x);
 }
 // a spot on the front, from how far up the slanted plane it is and how far off
 fn front_at(t: f32, mid: f32, z: f32, a: f32, h: f32) -> vec3<f32> {
     let q = FRONT_UP * a + FRONT_OUT * h;
     // what's behind never leaves the valley: it's drawn out as the front goes on
     let long = max((mid - 645.0) / 525.0, 1.0) - 1.0;
-    let x = mid + front_free(mid, z) + q.x - (long + 0.6) * max(a - 62.0, 0.0);
-    return vec3(x, q.y * swells(t, z) + low(x), z);
+    let far = (long + 0.6) * max(a - 62.0, 0.0);
+    let x = mid + front_free(mid, z) + q.x - far;
+    return vec3(x, q.y * swells(t, z, 0.6 * max(a - 24.0, 0.0) + far) + low(x), z);
 }
 // how far off the plane it mostly is
 fn front_side(a: f32) -> f32 {

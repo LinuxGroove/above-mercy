@@ -98,7 +98,9 @@ fn running(x: f32, z: f32) -> Bit {
     let w2 = fbm3(vec3((x - t * 25.0) / 6.0, z / 5.0, t * 0.6), 3);
     let rush = 1.0 + 0.7 * smoothstep(60.0, 0.0, front - x);
     let lift = (w1 * 17.0 * rush + w2 * 2.2);
-    let y = -8.6 + (base + 8.0 + lift) * pow(full, 0.6);
+    // further down it's the front's own water that's seen, and this is under it
+    let under = 34.0 * smoothstep(200.0, 340.0, x) * smoothstep(9.0, 13.5, env.broke.x);
+    let y = -8.6 + (base + 8.0 + lift) * pow(full, 0.6) - under;
     o.p = vec3(x, y, z);
     o.foam = clamp(1.15 - (x - 60.0) / 330.0 + lift / 22.0 - 0.2, 0.0, 1.3);
     o.high = saturate(w1 * 1.6 + w2 * 0.4 + 0.1);
@@ -132,7 +134,7 @@ fn rolling(z: f32, a: f32) -> Bit {
     if run > 0.0 {
         // flat, but for the waves it's left with
         let level = mix(19.8, 24.0, smoothstep(100.0, 400.0, a));
-        let x = -a * FRONT_UP.x * 1.6;
+        let x = a * FRONT_UP.x - (max((mid - 645.0) / 525.0, 1.0) - 0.4) * max(a - 62.0, 0.0);
         let g = vec3((x + t * 6.0) / 24.0, z / 17.0, t * 0.16);
         let w = (noise3(g) + 0.5 * noise3(g * 2.3 + 7.0) + 0.28 * noise3(g * 5.1 + 3.0) + 0.14 * noise3(g * 11.0) - 0.96) * 2.6;
         h = mix(h, (level + w - a * FRONT_UP.y) / FRONT_OUT.y, run);

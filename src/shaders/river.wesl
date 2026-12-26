@@ -110,19 +110,24 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     // miss would make far water sparkle like static
     let spread = 0.03 + rough * 2.0 + 0.42 * gust * gust;
     var over = -9.0;
-    var rock = vec3(0.0);
+    var rock = vec3(1e-4);
+    var parts = 1e-4;
     for (var k = 0; k < 24; k++) {
         let q = p + r * s;
         if q.y > 420.0 || q.x > 1750.0 { break; }
         let m = land(q.xz);
         let tall = m.a - p.y;
-        if tall > 0.0 && tall / s - r.y > over {
-            over = tall / s - r.y;
-            rock = m.rgb;
-            if over > spread { break; }
+        if tall > 0.0 {
+            let by = tall / s - r.y;
+            over = max(over, by);
+            let part = smoothstep(-spread, spread, by);
+            rock += m.rgb * part;
+            parts += part;
+            if parts > 2.0 { break; }
         }
         s = s * 1.26 + 0.8;
     }
+    rock /= parts;
     back = mix(back, rock * vec3(0.62, 0.66, 0.70), smoothstep(-spread, spread, over));
 
     // the sun, and the light of everything else
