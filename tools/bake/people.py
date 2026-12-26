@@ -641,9 +641,6 @@ def cloth(data, look, part, size=1024):
     knee = top - 9.5
     # trousers and shorts stay as they are: they start at the waist and go down
     legs = (high < top - 3.2) & (high > top - 7.5) & (low < top - 6.0)
-    if w == "male_casualsuit01":
-        # these come up higher than the rest
-        legs = low < top - 6.0
     dye = ~legs if w not in DARK else np.ones_like(legs)
     if w in SHIRTS:
         # the shirt under a jacket stays white
@@ -659,7 +656,12 @@ def cloth(data, look, part, size=1024):
     m = Image.new("L", (size, size), 0)
     d = ImageDraw.Draw(m)
     value = 128 if w in DARK else 255
-    for tri in part["uv"][part["uvt"][dye[lab[part["t"][:, 0]]]]]:
+    tris = part["uv"][part["uvt"][dye[lab[part["t"][:, 0]]]]]
+    if w == "male_casualsuit01":
+        # all in one piece: only the shirt's parts of the picture
+        c = tris.mean(1)
+        tris = tris[((c[:, 0] < 0.355) & (c[:, 1] < 0.72)) | ((c[:, 0] > 0.715) & (c[:, 1] < 0.81))]
+    for tri in tris:
         xy = [(u * size, (1 - v) * size) for u, v in tri]
         d.polygon(xy, fill=value, outline=value)
         d.line(xy + xy[:1], fill=value, width=5)

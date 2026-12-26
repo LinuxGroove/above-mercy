@@ -136,7 +136,7 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     var silt = vec3(0.010, 0.046, 0.038) * (0.85 + 0.3 * gust);
     // the flood is the valley's own earth, thicker in some coils than others
     let coil = noise2((p.xz + noise2(p.xz / 31.0 - vec2(t * 0.05, 0.0)).yz * 26.0 - vec2(t * 2.2, 0.0)) / vec2(34.0, 13.0)).x;
-    if flooded { silt = vec3(0.098, 0.074, 0.050) * (0.95 + 0.35 * coil); }
+    if flooded { silt = vec3(0.128, 0.097, 0.066) * (0.95 + 0.35 * coil); }
     let body = mix(silt * day, bottom, select(clear, pow(clear, vec3(6.0)), flooded));
     var c = mix(body, back, fr);
     c += ggx(n, v, env.sun.xyz, max(sqrt(rough), 0.10), vec3(0.02)) * env.sun_color.rgb * sun;
@@ -169,8 +169,8 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
             wake = max(wake, smoothstep(-0.8, 1.2, land(q_).a - p.y) * (1.0 - back_ / 15.5));
         }
         wake = max(wake, smoothstep(-0.8, 1.2, land(p.xz + vec2(1.6 + 0.5 * wander, 0.0)).a - p.y));
-        wake *= smoothstep(0.15, 0.6, noise2(p.xz / vec2(9.0, 3.0) - vec2(t * 0.25, 0.0)).x + 0.45);
-        scum = max(scum, 0.8 * wake * smoothstep(0.35, 1.05, bits + 0.30 * wake));
+        wake *= mix(0.45, 1.0, smoothstep(0.10, 0.75, noise2(p.xz / vec2(9.0, 3.0) - vec2(t * 0.25, 0.0)).x + 0.30 * noise2(p.xz / vec2(2.6, 1.1) - vec2(t * 0.6, 0.0)).x + 0.45));
+        scum = max(scum, 0.66 * wake * smoothstep(0.25, 1.15, bits + 0.30 * wake));
     }
     let edge = smoothstep(0.16, 0.03, abs(deep - 0.10)) * smoothstep(0.1, 0.55, noise2(p.xz * 1.1 - vec2(t * 0.4, 0.0)).x + 0.45 * noise2(p.xz * 3.7).x) * 0.35 * fine;
     c = mix(c, vec3(0.70, 0.72, 0.70) / PI * (amb * PI + env.sun_color.rgb * sun * 0.5), saturate(white * 0.8 + edge) * select(1.0, 0.8, flooded));
