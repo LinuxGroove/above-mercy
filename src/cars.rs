@@ -182,7 +182,8 @@ pub fn sides() -> Image {
 }
 
 fn park(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut images: ResMut<Assets<Image>>, mut looks: ResMut<Assets<CarMaterial>>, maps: Res<Maps>, street: Res<Street>, env: Res<Env>) {
-    let meshes: Vec<_> = load::meshes("cars").into_iter().map(|m| meshes.add(m)).collect();
+    // some have no panes you see through
+    let (meshes, some): (Vec<_>, Vec<_>) = load::meshes("cars").into_iter().map(|m| (m.count_vertices() > 0, m)).map(|(some, m)| (if some { meshes.add(m) } else { default() }, some)).unzip();
     let body = CarMaterial {
         env: *env,
         cars: street.cars.clone(),
@@ -200,6 +201,9 @@ fn park(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut images: Re
         let at = Transform::from_xyz(f[0], f[1], f[2]).with_rotation(Quat::from_rotation_y(f[3]));
         let still = || (NotShadowCaster, NotShadowReceiver, MeshTag::new(k as u32), at);
         let car = commands.spawn((Car { model, size: 2 }, Mesh3d(cars.meshes[model * PARTS + 3].clone()), MeshMaterial3d(cars.body.clone()), still())).id();
+        if !some[model * PARTS + 1] {
+            continue;
+        }
         commands.spawn((Panes(car), Mesh3d(cars.meshes[model * PARTS + 1].clone()), MeshMaterial3d(cars.glass.clone()), still()));
     }
     commands.insert_resource(cars);

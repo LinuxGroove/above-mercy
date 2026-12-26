@@ -14,6 +14,7 @@ use crate::load;
 use crate::look::{self, Env, Maps};
 
 pub const TOWN: Handle<Shader> = bevy::asset::uuid_handle!("6e0a1f0e-3a43-4c0a-9a0f-0d5d1f0c7a41");
+const TOWN_DEPTH: Handle<Shader> = bevy::asset::uuid_handle!("6e0a1f0e-3a43-4c0a-9a0f-0d5d1f0c7a43");
 pub const TREE: Handle<Shader> = bevy::asset::uuid_handle!("6e0a1f0e-3a43-4c0a-9a0f-0d5d1f0c7a42");
 
 /// Both sides of Main Street, for what gives them back.
@@ -101,19 +102,24 @@ fn packed(d: &mut RenderPipelineDescriptor, layout: &MeshVertexBufferLayoutRef) 
 }
 
 impl Material for TownMaterial {
-    fn enable_prepass() -> bool {
-        false
-    }
     fn vertex_shader() -> ShaderRef {
         TOWN.into()
     }
     fn fragment_shader() -> ShaderRef {
         TOWN.into()
     }
+    fn prepass_vertex_shader() -> ShaderRef {
+        TOWN_DEPTH.into()
+    }
     fn enable_shadows() -> bool {
         false
     }
     fn specialize(_: &MaterialPipeline, d: &mut RenderPipelineDescriptor, layout: &MeshVertexBufferLayoutRef, _: MaterialPipelineKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
+        if d.label.as_ref().is_some_and(|l| l.contains("prepass")) {
+            d.primitive.cull_mode = None;
+            d.vertex.buffers = vec![layout.0.get_layout(&[Mesh::ATTRIBUTE_POSITION.at_shader_location(0), load::FACING.at_shader_location(1)])?];
+            return Ok(());
+        }
         packed(d, layout)
     }
 }
@@ -160,6 +166,7 @@ pub fn plugin(app: &mut App) {
     let sun = include_str!("shaders/sunmap.wesl");
     let mut shaders = app.world_mut().resource_mut::<Assets<Shader>>();
     let _ = shaders.insert(&TOWN, look::shader_with("town.wesl", include_str!("shaders/town.wesl"), &[("sunmap.wesl", sun), ("flood.wesl", crate::breach::FLOOD), ("street.wesl", STREET)]));
+    let _ = shaders.insert(&TOWN_DEPTH, look::shader_with("town_depth.wesl", include_str!("shaders/town_depth.wesl"), &[("flood.wesl", crate::breach::FLOOD)]));
     let _ = shaders.insert(&TREE, look::shader_with("tree.wesl", include_str!("shaders/tree.wesl"), &[("sunmap.wesl", sun), ("flood.wesl", crate::breach::FLOOD)]));
     app.add_systems(Startup, build).add_systems(PostUpdate, (tell, thin_out));
 }
