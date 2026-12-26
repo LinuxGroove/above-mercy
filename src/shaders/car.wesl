@@ -19,6 +19,8 @@ import bevy_pbr::render::mesh_functions;
 // 1 for panes you see through
 @group(3) @binding(11) var<uniform> panes: vec4<f32>;
 @group(3) @binding(13) var sides: texture_2d<f32>;
+@group(3) @binding(14) var street_air: texture_3d<f32>;
+@group(3) @binding(15) var air_sampler: sampler;
 
 const PAINT = 0;
 const GLASS = 1;
@@ -59,19 +61,81 @@ struct Out {
     @location(6) make: vec4<f32>,
     @location(7) stood: vec3<f32>,
     @location(8) @interpolate(flat) car: u32,
+    // the way it points, whether it's on the brakes, and how upright it is
+    @location(9) @interpolate(flat) head: vec4<f32>,
+    // how far the body was pushed in here, and how near it is to where
+    @location(10) hurt: vec2<f32>,
 };
 
 fn told(car: u32, row: i32) -> vec4<f32> {
     return textureLoad(cars, vec2(i32(car), row), 0);
 }
 
+// a body where others ran into it: pushed in, squashed up behind that, and
+// buckled. Gives where it is now, how far that moved it and how near it was.
+fn crushed(car: u32, at: vec3<f32>) -> array<vec4<f32>, 2> {
+    var p = at;
+    var near = 0.0;
+    let many = i32(told(car, 6).w);
+    for (var k = 0; k < many; k++) {
+        let d = told(car, 10 + k * 2);
+        let n = told(car, 11 + k * 2);
+        let grown = smoothstep(0.0, 0.09, env.broke.x - d.w);
+        if grown <= 0.0 { continue; }
+        let off = at - d.xyz;
+        let s = dot(off, n.xyz);
+        // bumpers and corners give over the width of whatever hit them
+        let r = off - n.xyz * s;
+        let wide = 0.42 + n.w * 1.5;
+        let far = vec3(r.x, r.y * 0.75, r.z) / wide;
+        let side = exp(-dot(far, far));
+        let long = 0.35 + n.w * 3.2;
+        let in_ = saturate(1.0 - s / long);
+        let push = n.w * grown * side * in_ * in_ * (1.0 + 0.6 * saturate(-s * 3.0));
+        let b = at * 5.5 + f32(k) * 9.0;
+        let buckle = vec3(noise3(b), noise3(b + 31.0), noise3(b + 57.0)) - 0.5;
+        p += n.xyz * push + buckle * min(push, 0.16) * 0.95;
+        // a bonnet folds up in the middle
+        p.y += push * 0.35 * smoothstep(0.6, 0.9, at.y) * smoothstep(1.05, 0.9, at.y) * step(0.5, abs(n.x));
+        near = max(near, grown * exp(-dot(off, off) / (wide * wide * 2.2)) * smoothstep(0.03, 0.16, n.w));
+    }
+    return array(vec4(p, 0.0), vec4(p - at, near));
+}
+
 @vertex
 fn vertex(v: In) -> Out {
     var o: Out;
     let m = mesh_functions::get_world_from_local(v.instance);
-    let p = (m * vec4(v.position, 1.0)).xyz;
-    let n = (m * vec4(v.normal.xyz, 0.0)).xyz;
-    o.car = mesh_functions::get_tag(v.instance);
+    // which car, how far round its wheels are, how far they're turned, and
+    // whether it's braking (cars.rs packs it)
+    let tag = mesh_functions::get_tag(v.instance);
+    o.car = tag & 127u;
+    var at = v.position;
+    var own = v.normal.xyz;
+    let kind = i32(v.make.x * 255.0 + 0.5);
+    if tag > 127u && (kind == TIRE || kind == WHEEL) {
+        let hub = vec3(v.normal.w * 4.0, v.make.z, 0.0);
+        let a = -f32((tag >> 7u) & 1023u) / 1024.0 * 2.0 * PI;
+        at = hub + turned(at - hub, vec3(0.0, 0.0, 1.0), a);
+        own = turned(own, vec3(0.0, 0.0, 1.0), a);
+        if hub.x > 0.0 {
+            // about where it meets its axle
+            let to = (f32((tag >> 17u) & 255u) - 128.0) / 128.0 * 0.75;
+            let pin = vec3(hub.x, 0.0, sign(at.z) * 0.68);
+            at = pin + turned(at - pin, vec3(0.0, 1.0, 0.0), to);
+            own = turned(own, vec3(0.0, 1.0, 0.0), to);
+        }
+    }
+    o.hurt = vec2(0.0);
+    if told(o.car, 6).w > 0.5 && env.broke.x > 20.0 {
+        let c = crushed(o.car, at);
+        // wheels go where they're pushed, whole
+        at = select(c[0].xyz, at + c[1].xyz * 0.5, kind == TIRE || kind == WHEEL);
+        o.hurt = vec2(length(c[1].xyz), c[1].w);
+    }
+    let p = (m * vec4(at, 1.0)).xyz;
+    let n = (m * vec4(own, 0.0)).xyz;
+    o.head = vec4(normalize(vec2(m[0].x, -m[0].z) + vec2(1e-5, 0.0)), f32((tag >> 25u) & 1u), m[1].y);
     var to = Taken(p, n, 0.0);
     if env.broke.x > 20.0 {
         to = carried(p, n, m[3].xyz + vec3(0.0, 0.7, 0.0), u32(told(o.car, 2).w + 0.5), 1.0);
@@ -105,8 +169,10 @@ fn own_sun(q: vec3<f32>, n: vec3<f32>, layer: i32, turned_round: bool) -> f32 {
     }
     return got * 0.25;
 }
-// the light falling on something facing this way, from the six sides
-fn falls(car: u32, n: vec3<f32>) -> vec3<f32> {
+// the light falling on something facing this way, from the six sides: worked
+// out for each one that's parked, and out of the air for those that move
+fn falls(car: u32, n: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
+    if told(car, 7).w > 0.5 { return air_on(p, n); }
     let w = n * n;
     return told(car, select(3, 2, n.x > 0.0)).rgb * w.x + told(car, select(5, 4, n.y > 0.0)).rgb * w.y + told(car, select(7, 6, n.z > 0.0)).rgb * w.z;
 }
@@ -139,6 +205,21 @@ fn fbm(p: vec3<f32>) -> f32 {
     return noise3(p) * 0.5 + noise3(p * 2.1 + 7.0) * 0.27 + noise3(p * 4.3 + 19.0) * 0.15 + noise3(p * 8.9 + 3.0) * 0.08;
 }
 
+// how near the edge between two bits of broken glass
+fn crazed(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    var a = 9.0;
+    var b = 9.0;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let g = vec2(f32(x), f32(y));
+            let d = length(g + hash2(i + g) * 0.45 + 0.5 - (p - i));
+            if d < a { b = a; a = d; } else { b = min(b, d); }
+        }
+    }
+    return 1.0 - smoothstep(0.02, 0.14, b - a);
+}
+
 @fragment
 fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let gone = i.at.w;
@@ -151,9 +232,8 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
     let q = i.q;
     let px = max(length(dpdx(q)), length(dpdy(q)));
     let r0 = told(i.car, 0);
-    let r1 = told(i.car, 1);
     let dice = r0.w;
-    let head = vec2(cos(r1.w), sin(r1.w));
+    let head = i.head.xy;
     let round = head.x < 0.0;
     var c = i.color.rgb * i.color.rgb;
     var rough = i.color.a;
@@ -284,7 +364,37 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
         }
         rough = clamp(rough, 0.45, 0.8);
     }
-    c = mix(c, vec3(0.27, 0.215, 0.145), dust);
+    // creased where it was hit: each fold faces its own way, and the paint
+    // has gone along the sharpest of them
+    let folded = smoothstep(0.015, 0.07, i.hurt.x);
+    if folded > 0.0 && gone < 0.5 {
+        let flat_ = normalize(cross(dpdy(i.at.xyz), dpdx(i.at.xyz)));
+        let there = select(flat_, -flat_, dot(flat_, ng) < 0.0);
+        let w = noise2(q.xy * 7.0 + q.zz * 5.0).yz * 0.5 + noise2(q.zy * 15.0 + q.xx * 9.0).yz * 0.25;
+        n = normalize(mix(n, there, 0.55 * folded) + vec3(w.x, w.y, w.x - w.y) * 0.05 * folded * see);
+        if kind == PAINT || kind == STRIPE {
+            let worn = smoothstep(0.62, 0.74, fbm(q * vec3(5.0, 11.0, 5.0) + dice * 9.0)) * folded;
+            c = mix(c, vec3(0.13, 0.125, 0.12), worn);
+            coat *= 1.0 - worn;
+            metal = mix(metal, 0.7, worn);
+            rough = mix(rough, 0.55, worn);
+            flake *= 1.0 - worn;
+        }
+        ao *= 1.0 - 0.35 * folded * blot;
+    }
+    // glass near it crazes into little cubes, white along every crack
+    if i.hurt.y > 0.12 && (kind == GLASS || kind == CLEAR || kind == MIRROR) {
+        let g = select(vec2(q.z, q.y + q.x * 0.4), vec2(q.x, q.y), abs(on.z) > 0.6) * 46.0;
+        let crack = crazed(g + noise2(g * 0.12).x * 3.0);
+        let much = smoothstep(0.12, 0.5, i.hurt.y);
+        let line = mix(0.55, crack, see) * much;
+        dust = max(dust, line * 0.75);
+        c = mix(c, vec3(0.55, 0.60, 0.58), line);
+        let w = hash2(floor(g));
+        n = normalize(n + vec3(w.x, w.y, -w.x) * 0.10 * much);
+        coat_rough = mix(coat_rough, 0.35, much * 0.7);
+    }
+    c = mix(c, vec3(0.27, 0.215, 0.145), dust * (1.0 - saturate(i.hurt.y * 1.5)));
     metal *= 1.0 - dust;
     flake *= 1.0 - dust;
     rough = mix(rough, 0.9, dust * 0.8);
@@ -301,19 +411,22 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
     let sort = i32(told(i.car, 3).w + 0.5);
     var sun = 0.75;
     if gone < 0.999 {
-        sun = own_sun(q, on, sort * 2 + i32(round), round) * sunlit(i.stood + env.sun.xyz * 2.7, vec3(0.0), px);
+        // the picture of its own shade is for facing along the street
+        let along = smoothstep(0.90, 0.99, abs(head.x)) * smoothstep(0.90, 0.98, i.head.w);
+        sun = mix(1.0, own_sun(q, on, sort * 2 + i32(round), round), along) * sunlit(i.stood + env.sun.xyz * 2.7, vec3(0.0), px);
         sun = mix(sun, 0.75, gone);
     }
     sun *= pilot_shadow(env, i.at.xyz) * step(0.0, dot(ng, env.sun.xyz));
     let nl = saturate(dot(n, env.sun.xyz));
     let way = normalize(mix(on, normalize(i.bent.xyz + 1e-4), 0.5));
-    var ambient = mix(falls(i.car, way) * ao, vec3(1.7, 1.75, 2.0) * ao, gone * 0.7);
+    var ambient = mix(falls(i.car, way, i.stood) * ao, vec3(1.7, 1.75, 2.0) * ao, gone * 0.7);
     var a: Round;
     a.p = i.stood;
     a.q = q;
     a.ahead = head * vec2(1.0, -1.0);
     a.size = vec2(told(i.car, 4).w, told(i.car, 5).w);
     a.up = told(i.car, 4).rgb;
+    if told(i.car, 7).w > 0.5 { a.up = air_from(i.stood, 2.0); }
     let r = reflect(-v, n);
     // what the car itself is in the way of
     let open = saturate(ao * 1.35 + 0.1) * saturate(1.0 + dot(r, on) * 6.0);
@@ -325,7 +438,7 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
     o += ggx(n, v, env.sun.xyz, max(rough, 0.08), f0) * lit;
     let give = env_brdf(rough, nv, f0) * hollow;
     // dull things give back the light that falls on them; only smooth ones a picture
-    let dull = falls(i.car, normalize(mix(r * vec3(1.0), n, 0.35))) / PI;
+    let dull = falls(i.car, normalize(mix(r * vec3(1.0), n, 0.35)), i.stood) / PI;
     var back = dull;
     if rough < 0.45 { back = mix(seen(a, r, rough), dull, smoothstep(0.25, 0.45, rough)); }
     o += give * back * open;
@@ -345,5 +458,16 @@ fn fragment(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
     }
     // lamps with the light behind them glow a little
     if kind == LENS { o += c * ambient * 0.10; }
+    // those being driven have theirs on, unless they're smashed
+    if told(i.car, 7).w > 0.5 && gone < 0.3 {
+        let works = 1.0 - smoothstep(0.3, 0.6, i.hurt.y);
+        let ahead = saturate(dot(v, vec3(head.x, 0.0, -head.y)));
+        if (kind == LAMP || kind == CLEAR) && q.x > 0.0 && q.y < 1.0 {
+            o += vec3(1.0, 0.90, 0.72) * (3.0 + 60.0 * pow(ahead, 8.0)) * works * select(0.35, 1.0, kind == LAMP);
+        }
+        if kind == LENS && q.x < 0.0 && c.r > c.g * 2.5 {
+            o += vec3(1.0, 0.035, 0.015) * mix(1.2, 14.0, i.head.z) * (0.4 + 0.8 * noise3(q * 60.0)) * works;
+        }
+    }
     return vec4(max(o, vec3(0.0)), select(saturate(gone * 3.0) * 0.8, hides, panes.x > 0.5));
 }

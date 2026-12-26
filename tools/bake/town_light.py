@@ -389,6 +389,34 @@ if __name__ == "__main__":
                 w = F3[g[h]]
                 got[h] = RAD[w[:, 0]] * (1 - hu[h] - hv[h])[:, None] + RAD[w[:, 1]] * hu[h][:, None] + RAD[w[:, 2]] * hv[h][:, None]
                 f.write(struct.pack("<3f", *(got.mean(0) * np.pi)))
+    # the light in the air down Main Street, for whoever runs through it: from
+    # six sides, every four metres along, three across and at two heights; and
+    # last on the hillside where some end up
+    def around(p, n=256, seed=5):
+        rng = np.random.default_rng(seed)
+        d = rng.normal(0, 1, (len(p) * n, 3))
+        d /= np.linalg.norm(d, axis=1, keepdims=True)
+        g, hu, hv = L.cast(np.repeat(p, n, 0), d)
+        got = np.zeros((len(d), 3))
+        got[g < 0] = L.sky(d[g < 0])
+        h = g >= 0
+        w = F3[g[h]]
+        got[h] = RAD[w[:, 0]] * (1 - hu[h] - hv[h])[:, None] + RAD[w[:, 1]] * hu[h][:, None] + RAD[w[:, 2]] * hv[h][:, None]
+        k = np.clip(d @ faces.T, 0, None).reshape(len(p), n, 6)
+        return np.einsum("pnf,pnc->pfc", k, got.reshape(len(p), n, 3)) / k.sum(1)[..., None] * np.pi
+
+    along, over, high = np.arange(880, 1337, 4.0), np.arange(-12, 12.1, 3), (0.35, 1.7)
+    X, Z, Y = np.meshgrid(along, over, high, indexing="ij")
+    p = np.stack([X, YM - Z, ground(X) + 0.1 + Y], -1).reshape(-1, 3)
+    street = around(p).reshape(len(along), len(over), 2, 6, 3)
+    hill_ = np.array([[1256, -378 + a, 85.6 + b] for a in (-3, 0, 3) for b in (0, 1)], float)
+    hill_ = around(hill_, 2048).mean(0)
+    street = np.concatenate([street, np.broadcast_to(hill_[None, None, None], (2,) + street.shape[1:])])
+    # across, then side and height, then along
+    street = street.transpose(1, 3, 2, 0, 4).reshape(len(over), 12, len(along) + 2, 3)
+    street = np.concatenate([street, np.ones(street.shape[:3] + (1,))], -1)
+    print("air down the street", street.shape, street[..., :3].mean((0, 2)).round(2), "hill", hill_.round(2))
+    street.astype("<f2").tofile(OUT + "/street_air.rgba16f")
     # what each piece is and where, for the water to take
     sorts = {"ground": 0, "shop": 1, "house": 2, "vehicles": 3, "street": 4, "landmark": 5}
     with open(OUT + "/pieces.bin", "wb") as f:

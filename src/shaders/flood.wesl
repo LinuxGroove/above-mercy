@@ -16,6 +16,22 @@ fn front_t(x: f32) -> f32 {
 fn front_speed(t: f32) -> f32 {
     return select(24.0, 34.0, t < GOES_T);
 }
+// smooth noise from whole numbers, the same on every graphics card and in
+// tools/bake/mayhem.py, which has to know who the water has reached
+fn die(i: vec2<i32>) -> vec2<f32> {
+    let h = pcg(bitcast<u32>(i.x) + pcg(bitcast<u32>(i.y)));
+    return vec2(f32(h & 0xffffu), f32(h >> 16u)) / 32767.5 - 1.0;
+}
+fn swell(p: vec2<f32>) -> f32 {
+    let i = vec2<i32>(floor(p));
+    let f = p - floor(p);
+    let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    let a = dot(die(i), f);
+    let b = dot(die(i + vec2(1, 0)), f - vec2(1.0, 0.0));
+    let c = dot(die(i + vec2(0, 1)), f - vec2(0.0, 1.0));
+    let d = dot(die(i + vec2(1, 1)), f - vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
 // how much further on the front is here than in the middle: it runs ahead
 // down Main Street and drags along the sides
 fn front_off(x: f32, z: f32) -> f32 {
@@ -23,7 +39,7 @@ fn front_off(x: f32, z: f32) -> f32 {
     let mid = -96.0 * town;
     let a = (z - mid) / 210.0;
     let b = (z + 96.0) / 9.0;
-    return (noise2(vec2(z / 70.0, x / 160.0)).x * 34.0 + noise2(vec2(z / 24.0, x / 60.0)).x * 9.0) - a * a * 46.0 + 9.0 * town * exp(-b * b);
+    return (swell(vec2(z / 70.0, x / 160.0)) * 34.0 + swell(vec2(z / 24.0, x / 60.0)) * 9.0) - a * a * 46.0 + 9.0 * town * exp(-b * b);
 }
 // when the front gets to a place
 fn reaches(x: f32, z: f32) -> f32 {
@@ -59,7 +75,9 @@ struct Crest {
 fn ridden(t: f32, z: f32, s: f32) -> Crest {
     let at = side_on(s);
     let mid = front_x(t);
-    let x = mid + front_off(mid, z) + at.x;
+    // what's behind never leaves the valley: it's drawn out as the front goes on
+    let long = max((mid - 645.0) / 525.0, 1.0) - 1.0;
+    let x = mid + front_off(mid, z) + at.x - long * max(s - 127.75, 0.0);
     let h = 1.0 + 0.40 * noise2(vec2(z / 38.0, t * 0.10 + 7.0)).x;
     return Crest(vec3(x, at.y * h * 0.86 + low(x), z), vec3(at.z, at.w, 0.0));
 }

@@ -219,6 +219,25 @@ pub fn scans(size: u32) -> (Image, Image) {
     (of(|l| &l.0), of(|l| &l.1))
 }
 
+/// Pictures of the same size, one behind the other.
+pub fn sheets(names: &[String], size: u32) -> Image {
+    let layers: Vec<(Vec<u8>, u32)> = std::thread::scope(|s| {
+        let jobs: Vec<_> = names
+            .iter()
+            .map(|n| {
+                s.spawn(move || {
+                    let im = picture(n);
+                    let im = if im.width() == size { im } else { im.resize_exact(size, size, image::imageops::FilterType::Triangle) };
+                    mips(im.to_rgba8().into_raw(), size as usize, size as usize, false)
+                })
+            })
+            .collect();
+        jobs.into_iter().map(|j| j.join().unwrap()).collect()
+    });
+    let m = layers[0].1;
+    stack(layers.iter().map(|l| &l.0), size, size, m, 4)
+}
+
 /// Pictures of one size as the layers of one.
 fn stack<'a>(layers: impl ExactSizeIterator<Item = &'a Vec<u8>>, w: u32, h: u32, mips: u32, aniso: u16) -> Image {
     let n = layers.len() as u32;

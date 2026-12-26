@@ -28,6 +28,8 @@ pub struct Street {
     pub from_sun: FromSun,
     pub cars: Handle<Image>,
     pub sides: Handle<Image>,
+    /// The light in the air down it (probes.wesl).
+    pub air: Handle<Image>,
 }
 
 /// How the shadow picture lies over the town (`FromSun` in sunmap.wesl).
@@ -278,7 +280,7 @@ fn wreckage(count: u32) -> Mesh {
 #[derive(Component)]
 struct Wreckage;
 
-fn build(
+pub fn build(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
@@ -286,12 +288,14 @@ fn build(
     mut leaves: ResMut<Assets<TreeMaterial>>,
     maps: Res<Maps>,
     env: Res<Env>,
+    mayhem: Res<crate::mayhem::Mayhem>,
 ) {
     let (shadow, from_sun) = shadow();
     let shadow = images.add(shadow);
     let street = images.add(picture("bake/street.png", ImageAddressMode::ClampToEdge, 4));
-    let (cars, sides) = (images.add(crate::cars::table()), images.add(crate::cars::sides()));
-    commands.insert_resource(Street { picture: street.clone(), shadow: shadow.clone(), from_sun, cars: cars.clone(), sides: sides.clone() });
+    let (cars, sides) = (images.add(crate::cars::table(&mayhem)), images.add(crate::cars::sides()));
+    let air = images.add(load::raw(load::bytes("bake/street_air.rgba16f"), 117, 12, 9, TextureFormat::Rgba16Float, 1));
+    commands.insert_resource(Street { picture: street.clone(), shadow: shadow.clone(), from_sun, cars: cars.clone(), sides: sides.clone(), air });
     let stone = stones.add(TownMaterial {
         env: *env,
         scan_color: maps.scan_color.clone(),

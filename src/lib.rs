@@ -10,8 +10,10 @@ mod hints;
 mod hud;
 mod load;
 mod look;
+mod mayhem;
 mod pack;
 mod pause;
+mod people;
 mod pilot;
 mod smooth;
 mod solid;
@@ -184,7 +186,7 @@ pub fn run() {
         })
         .insert_resource(asked)
         .add_plugins(plugins)
-        .add_plugins((look::plugin, surfaces::plugin, breach::plugin, air::plugin, water::plugin, pilot::plugin, smooth::plugin, town::plugin, cars::plugin, cliffs::plugin))
+        .add_plugins((look::plugin, surfaces::plugin, breach::plugin, air::plugin, water::plugin, pilot::plugin, smooth::plugin, town::plugin, cars::plugin, cliffs::plugin, mayhem::plugin, people::plugin))
         .add_systems(Startup, camera)
         .add_systems(Update, shot.run_if(|a: Res<Asked>, f: Option<Res<film::Film>>| a.shot.is_some() && f.is_none()))
         .add_systems(Update, film::roll.run_if(resource_exists::<film::Film>));
@@ -197,7 +199,7 @@ pub fn run() {
     if bench.is_some() {
         app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin).add_systems(Update, time_it);
     }
-    // to find out what costs what: --without=town,trees,cars,cliffs,rock,flood
+    // to find out what costs what: --without=town,trees,cars,cliffs,rock,flood,people
     if let Some(names) = opt("without") {
         let without = |n: &str| names.split(',').any(|m| m == n);
         let on = |yes: bool| move || yes;
@@ -210,6 +212,7 @@ pub fn run() {
                 leave_out::<cliffs::CliffMaterial>.run_if(on(without("cliffs"))),
                 leave_out::<look::RockMaterial>.run_if(on(without("rock"))),
                 leave_out::<breach::TorrentMaterial>.run_if(on(without("flood"))),
+                leave_out::<people::PeopleMaterial>.run_if(on(without("people"))),
             ),
         );
     }
