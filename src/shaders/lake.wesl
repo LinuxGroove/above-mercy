@@ -125,14 +125,24 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     // the light that comes back up out of deep water
     // and where it's drawn thin over the edge, light comes through it, green
     // as bottle glass, and air is beaten into it
-    let thin = smoothstep(0.06, 0.75, pull);
-    let deep = mix(vec3(0.010, 0.030, 0.034), vec3(0.075, 0.150, 0.125), thin);
-    let body = deep * (amb * (1.2 + 1.2 * thin) + env.sun_color.rgb * sun * mix(0.12, 0.30, thin));
+    let thin = smoothstep(0.02, 0.70, pull);
+    let deep = mix(vec3(0.010, 0.030, 0.034), vec3(0.040, 0.078, 0.066), thin);
+    // long smooth ridges in it, all running one way
+    let lines = noise2(vec2(i.q.x / 3.4, (i.q.y - t * 16.0) / 60.0)).x + 0.7 * noise2(vec2(i.q.x / 1.2, (i.q.y - t * 18.0) / 34.0)).x;
+    let body = deep * (1.0 + 0.75 * lines * smoothstep(0.15, 0.8, pull)) * (amb * (1.2 + 1.2 * thin) + env.sun_color.rgb * sun * mix(0.12, 0.30, thin));
     var c = mix(body, back, fr);
     c += ggx(n, v, env.sun.xyz, max(sqrt(rough), 0.09), vec3(0.02)) * env.sun_color.rgb * sun;
     if pull > 0.0 {
-        let streak = smoothstep(0.25, 0.8, rush.x + pull * 0.35);
-        c = mix(c, vec3(0.75, 0.77, 0.76) / PI * (amb * PI + env.sun_color.rgb * sun * 0.4), streak * pull * mix(0.35, 0.80, thin));
+        // it goes over smooth and dark, with a few threads of white drawn out
+        // along it: it only tears once it's falling (torrent.wesl)
+        let fine = 1.0 - smoothstep(0.25, 1.2, px);
+        let thread = 0.62 * rush.x + 0.50 * noise2(vec2(i.q.x / 0.9 + rush.x, (i.q.y - t * 18.0) / 26.0)).x + 0.34 * noise2(vec2(i.q.x / 0.45, (i.q.y - t * 20.0) / 12.0)).x * fine;
+        let torn = noise2(vec2(i.q.x / 11.0, (i.q.y - t * 14.0) / 31.0)).x;
+        let far_ = saturate(0.40 * smoothstep(0.3, 1.0, pull) + 0.16 * torn * smoothstep(0.1, 0.5, pull));
+        let from_ = mix(0.95, -1.0, far_);
+        // faint at first, and never a hard edge
+        let white = smoothstep(from_, from_ + mix(1.1, 0.7, far_), thread) * smoothstep(0.03, 0.35, pull + 0.2 * torn);
+        c = mix(c, vec3(0.75, 0.77, 0.76) / PI * (amb * PI + env.sun_color.rgb * sun * 0.45) * mix(0.62, 1.0, smoothstep(-0.4, 0.5, thread)), white * 0.93);
     }
     return vec4(c, moves);
 }

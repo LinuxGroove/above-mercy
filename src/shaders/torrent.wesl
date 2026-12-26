@@ -72,14 +72,15 @@ fn falling(w: f32, a: f32) -> Bit {
     let speed = 23.0 * (1.0 + 0.22 * (noise2(vec2(w / 16.0, left * 0.25)).x * 2.0));
     var r = 260.0 - speed * tt * (0.55 + 0.45 * edge);
     if a < 0.0 { r = 260.0 - a * 20.0; }
-    let y = b.y - 1.5 - 4.9 * tt * tt;
+    // level with the lake where it leaves it, so the one becomes the other
+    let y = b.y + 0.9 + a * select(0.0, 6.0, a < 0.0) - 4.9 * tt * tt;
     let lift = much * (bil * 13.0 + fine * 4.0 - 2.0);
     o.p = place(env, w * (1.0 + 0.10 * tt), y + much * bil * 5.0, r);
     let phi = w * env.broke.y / 215.0;
     o.p += vec3(cos(phi), 0.0, sin(phi)) * lift;
-    o.foam = clamp(-0.25 + tt * 0.9 + (fine - 0.2) * 1.5, -0.4, 1.2);
+    o.foam = clamp(-0.75 + tt * 1.25 + (fine - 0.2) * 1.5 * saturate(tt), -0.75, 1.2);
     // a front that has only just broken out is all torn
-    o.foam += 0.9 * (1.0 - smoothstep(0.2, 2.5, left));
+    o.foam += 1.5 * (1.0 - smoothstep(0.6, 3.2, left));
     o.high = saturate(bil * 1.4 + fine * 0.5);
     return o;
 }
@@ -371,13 +372,19 @@ fn fragment(i: Out) -> @location(0) vec4<f32> {
     let up = select(vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), floor_);
     let tu = normalize(cross(up, ng));
     let tv = cross(ng, tu);
-    let k = i.q.z + (r.x - 0.42) * 1.5;
+    var k = i.q.z + (r.x - 0.42) * 1.5;
+    if !floor_ {
+        // the first of the white is threads, drawn out the way it's going
+        let tt = env.broke.x - i.q.y;
+        let thread = noise2(vec2(q.x / 1.3 + bend.x * 0.4, q.y / 19.0)).x + 0.6 * noise2(vec2(q.x / 0.5, q.y / 8.0 + 3.0)).x;
+        k += thread * 0.9 * (1.0 - smoothstep(1.0, 2.4, tt));
+    }
     let white = smoothstep(0.02, 0.62, k);
     var s: Surface;
     s.p = p;
     s.ng = ng;
     s.n = normalize(ng - (tu * r.y + tv * r.z) * mix(0.12, 0.62, white));
-    s.albedo = mix(vec3(0.030, 0.056, 0.046), vec3(0.78, 0.775, 0.75), white);
+    s.albedo = mix(select(vec3(0.080, 0.155, 0.130), vec3(0.030, 0.056, 0.046), floor_), vec3(0.78, 0.775, 0.75), white);
     s.rough = mix(0.10, 0.70, white);
     s.metal = 0.0;
     let at = outside(env, p);

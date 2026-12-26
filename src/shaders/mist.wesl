@@ -73,7 +73,7 @@ fn step(@builtin(global_invocation_id) id: vec3<u32>) {
             made += hot * 0.05 * (0.4 + 2.0 * max(e.x + e2.y, 0.0));
             v += out_ * 22.0 * hot;
             v = mix(v, out_ * 17.0 - vec3(0.0, 7.0 * tt, 0.0) + e * 14.0, near * 0.9);
-            made += near * (0.0001 + 0.0020 * tt) * (0.5 + e2.x + e.y);
+            made += near * (0.0002 + 0.0048 * tt) * (0.5 + e2.x + e.y);
         }
         // and bursts back up off the canyon floor, higher in some places
         let far = env.broke.x - 3.7 - max(p.x - 100.0, 0.0) / 34.0;
@@ -84,7 +84,7 @@ fn step(@builtin(global_invocation_id) id: vec3<u32>) {
             let lift = saturate((noise3(vec3(p.x / 34.0, p.z / 34.0, t * 0.35)) - 0.3) * 2.2);
             let h = max(p.y, 0.0);
             v += vec3(9.0 + x * 9.0, 8.0 + 24.0 * lift * exp(-h / 45.0), z * 13.0) * foot;
-            made += foot * exp(-h / 20.0) * (0.008 + 0.034 * lift);
+            made += foot * exp(-h / 20.0) * (0.016 + 0.070 * lift);
             // the front of it, running off down the canyon
             let front = 100.0 + (env.broke.x - 3.6) * 34.0;
             let f = (p.x - front) / 22.0;

@@ -51,12 +51,15 @@ struct Start {
     v: vec3<f32>,
     // how much of it goes together, which is what shows its shape
     thick: f32,
+    // how long it goes on under the smooth water before it shows
+    late: f32,
     here: bool,
 };
 fn lake_through(kind: f32, s: ptr<function, u32>, a: f32) -> Start {
     var o: Start;
     o.here = false;
     o.thick = 0.0;
+    o.late = 0.0;
     let left = env.broke.x - a;
     if left < 0.0 { return o; }
     if kind > 3.5 {
@@ -108,8 +111,11 @@ fn lake_through(kind: f32, s: ptr<function, u32>, a: f32) -> Start {
     let q = vec3(w / 9.0, left * 0.95, low * 2.0);
     let cl = vec3(noise3(q), noise3(q + 37.0), noise3(q + 71.0)) * 2.0 - 1.0 + 0.6 * (vec3(noise3(q * 2.3), noise3(q * 2.3 + 37.0), noise3(q * 2.3 + 71.0)) * 2.0 - 1.0);
     let kick = select(select(7.0, 13.0, hard), 10.0, kind > 1.5);
-    o.p = place(env, w, y, 259.0);
+    o.p = place(env, w, y - 0.8, 260.0);
     o.v = out_ * sp + side * w * 0.12 * env.broke.y + cl * kick + vec3(gauss(s), gauss(s), gauss(s)) * kick * 0.18;
+    // nothing leaps up in front of the smooth water going over
+    if left > 1.5 { o.v.y = min(o.v.y, 1.5 - 5.0 * (1.0 - low)); }
+    if kind < 1.5 && left > 1.5 { o.late = 0.95 * (1.0 - smoothstep(0.02, 0.30, low)); }
     // lumps, then torn threads across them
     let g = vec3(w / 7.0, left * 1.5, low * 1.2);
     o.thick = saturate(0.5 + 1.5 * (noise3(g + 11.0) - 0.5) + 1.1 * (noise3(g * vec3(3.1, 2.7, 1.0) + 5.0) - 0.5));
@@ -148,12 +154,14 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
     var a = t - left + (rnd(&d) - 0.5) * spell;
     let lake = l.more.w > 0.5;
     var bulk = 0.0;
+    var late = 0.0;
     if lake {
         let st = lake_through(l.more.w, &s, t - left);
         a = t - left + (rnd(&d) - 0.5) * 0.35;
         if !st.here || a > 6.2 { a = -1.0; }
         let spread = 0.35 + 0.35 * f32(l.more.w > 2.5);
         bulk = st.thick;
+        late = st.late;
         m = st.p + vec3(gauss(&d), gauss(&d), gauss(&d)) * spread;
         v0 = st.v + vec3(gauss(&d), gauss(&d), gauss(&d)) * 0.5;
         drag = select(0.02 + 0.06 * rnd(&s), 0.14 + 0.4 * rnd(&s) * rnd(&s), loose || hangs);
@@ -217,7 +225,20 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) li: u32) -> O
             }
         } else {
             wide = (0.16 + 0.42 * rnd(&d) * rnd(&d)) * (1.0 + 0.30 * a);
-            much = 0.85 * smoothstep(0.0, 0.6, a) * mix(0.06, 1.0, smoothstep(0.30, 0.72, bulk));
+            much = 0.85 * smoothstep(late - 0.12, late + 0.25, a) * mix(0.06, 1.0, smoothstep(0.30, 0.72, bulk));
+            if l.more.w < 2.5 {
+                // stray drops are fine as rain from over here, and everything
+                // comes apart into mist on the way down
+                if loose { wide *= 0.55; much *= 0.7; }
+                let k = smoothstep(0.9, 3.8, a + 0.8 * (rnd(&d) - 0.5));
+                if rnd(&d) < k * 0.62 {
+                    wide = (1.1 + 1.25 * a) * (0.6 + 0.8 * rnd(&d));
+                    much = 0.20 * mix(0.35, 1.0, bulk) * (1.0 - smoothstep(4.6, 6.2, a));
+                    layer = -1.0;
+                } else {
+                    much *= 1.0 - 0.45 * k;
+                }
+            }
         }
     }
     if l.more.w > 2.5 && l.more.w < 3.5 {
